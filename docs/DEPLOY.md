@@ -1,6 +1,6 @@
 # MAX-бот (PHP) на shared-хостинге рядом с WordPress
 
-Код вызывает [MAX Bot API](https://dev.max.ru/docs-api): вебхук, приветствие, опционально картинка/видео, одна кнопка «поделиться контактом»; обработчик `message_callback` с payload `catalog` остаётся в коде для кастомизации.
+Код вызывает [MAX Bot API](https://dev.max.ru/docs-api): вебхук, приветствие, опционально картинка/видео, **несколько** кнопок `request_contact` (список `contact_buttons` в `config.php` — одно действие, разные подписи); обработчик `message_callback` с payload `catalog` остаётся в коде для кастомизации.
 
 ## Требования
 
@@ -30,17 +30,69 @@
 
 6. Проверка доступности: `https://ваш-домен.ru/max-bot/health.php` → `ok`
 
-## Картинка в приветствии
+## Загрузка фото и видео (curl, Windows PowerShell)
 
-1. Загрузите изображение по [POST /uploads?type=image](https://dev.max.ru/docs-api/methods/POST/uploads)
-2. `token` из ответа — в `config.php` → `welcome_image_token` (пусто = только текст)
-3. Картинка показывается **перед** видео, если задано и то и другое
+Нужен **тот же** токен бота, что в `config.php` → `token` (заголовок `Authorization: …`).  
+Док: [POST /uploads](https://dev.max.ru/docs-api/methods/POST/uploads), форматы: **image** — JPG, PNG, …; **video** — MP4, MOV, WEBM, …
 
-## Видео в приветствии
+Подставьте свой путь к файлу и токен. Удобно сохранить ответы в файлы, чтобы увидеть JSON целиком:
 
-1. Загрузите ролик по [POST /uploads?type=video](https://dev.max.ru/docs-api/methods/POST/uploads)
-2. Возьмите `token` из ответа после обработки и пропишите в `config.php` → `welcome_video_token`
-3. При ошибке `attachment.not.ready` подождите и повторите отправку (см. доку)
+```powershell
+# один раз на сессию (не светите токен в скриншотах)
+$env:MAX_BOT_TOKEN = "ВАSH_TOKEN_ИЗ_business_max_ru"
+```
+
+### Фото (`welcome_image_token`)
+
+1. Запросить ссылку загрузки:
+
+```powershell
+curl.exe -s -S -X POST "https://platform-api.max.ru/uploads?type=image" `
+  -H "Authorization: $env:MAX_BOT_TOKEN" -o image-step1.json
+Get-Content image-step1.json
+```
+
+2. Залить файл на **`url` из JSON** (поле `url` в ответе). Токен для сообщения чаще всего приходит **в ответе на эту** POST-загрузку (см. [док](https://dev.max.ru/docs-api/methods/POST/uploads) — для `image` / `file` `token` возвращается после заливки).
+
+```powershell
+# подставьте URL из image-step1.json
+curl.exe -s -S -X POST "URL_ИЗ_ПОЛЯ_url" `
+  -H "Content-Type: multipart/form-data" `
+  -F "data=@C:\путь\к\фото.jpg" -o image-step2.txt
+Get-Content image-step2.txt
+```
+
+3. Скопируйте **`token`** в `config.php` → `welcome_image_token` (пусто = без картинки в приветствии).
+
+### Видео (`welcome_video_token`)
+
+1. Запросить ссылку и (часто) предварительный `token` в **одном** JSON:
+
+```powershell
+curl.exe -s -S -X POST "https://platform-api.max.ru/uploads?type=video" `
+  -H "Authorization: $env:MAX_BOT_TOKEN" -o video-step1.json
+Get-Content video-step1.json
+```
+
+2. Залить файл на поле **`url`** из ответа:
+
+```powershell
+# подставьте URL из video-step1.json
+curl.exe -s -S -X POST "URL_ИЗ_ПОЛЯ_url" `
+  -H "Content-Type: multipart/form-data" `
+  -F "data=@C:\путь\к\ролику.mp4" -o video-step2.txt
+Get-Content video-step2.txt
+```
+
+У CDN ответ иногда **XML** с `<retval>1</retval>` — это **успех** заливки. Итоговый **`token`** для вложения в сообщение берите из **JSON шага 1** (поле `token`) **после** успешной заливки; если в доке/ответе указано иначе — ориентируйтесь на [официальное описание](https://dev.max.ru/docs-api/methods/POST/uploads) для `video` / `audio`.
+
+3. Пропишите в `config.php` → `welcome_video_token`.
+
+### После заливки
+
+- **Порядок** в приветствии: сначала **картинка** (`welcome_image_token`), если задана, затем **видео** (`welcome_video_token`), ниже кнопки.
+- Ошибка **`attachment.not.ready`** — подождите обработки на стороне MAX и откройте бота снова.
+- **Не** публикуйте `Authorization` и сырые `curl` с токеном в чатах и issue.
 
 ## Уведомления в группу MAX
 
@@ -97,11 +149,3 @@
 | `src/MaxClient.php` | HTTP-клиент API |
 | `src/BotHandler.php` | Сценарии бота |
 
-
-curl.exe -X POST "https://iu.oneme.ru/uploadImage?apiToken=SyUUlvwtld5xDnpcp%2BLqI%2FT4Kd5GewDEpBm42IA2FZjZLxZ6d6WlbMcOFPpDUkZoY6M4toLtxCuaxG0p2hlhAb%2FfuUUK%2FBNAbEyCyJAvOdvEe%2FAg3zlKBYLQgcHlpvCicPKe%2Fcdf70E0zLbpqXj6cA%3D%3D&photoIds=LHl3RTuVL4iB3iH1RJfsvDn0b6PT10SxSZ1fK1Onmgvb9hWT%2ByRcnQ%3D%3D" `
-  -H "Content-Type: multipart/form-data" `
-  -F "data=@C:\projects\1.jpg"
-
-
-  B3iH1RJfsvDn0b6PT10SxSZ1fK1Onmgvb9hWT%2ByRcnQ%3D%3D" `\x0a  -H "Content-Type: multipart/form-data" `\x0a  -F "data=@C:\x5cprojects\x5c1.jpg";35c14cc2-89b0-42bd-bd30-91a189aaeeba{"photos":{"LHl3RTuVL4iB3iH1RJfsvDn0b6PT10SxSZ1fK1Onmgvb9hWT+yRcnQ\u003d\u003d":{"token":"g3z0OnUP9pYNPqbk32ztRjYwBRJVzZi7lyGJ7MDa57hMXdivQ/
-cAgb8HJq/oPDtr00HXLYlzrqR0/M5c5WLZrMeXnc+z4YnxiGggnXTeKoBl53C9nl1kO1xvvoGxFtQo0Dnjq7tqUIsWJVDy+jv1mJXpIHg6p4lW"}}}
