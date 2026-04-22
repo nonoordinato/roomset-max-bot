@@ -1,6 +1,6 @@
 # MAX-бот (PHP) на shared-хостинге рядом с WordPress
 
-Код вызывает [MAX Bot API](https://dev.max.ru/docs-api): вебхук, приветствие, inline-кнопки (два запроса контакта, онлайн-каталог `catalog_text`).
+Код вызывает [MAX Bot API](https://dev.max.ru/docs-api): вебхук, приветствие, опционально картинка/видео, одна кнопка «поделиться контактом»; обработчик `message_callback` с payload `catalog` остаётся в коде для кастомизации.
 
 ## Требования
 
@@ -29,6 +29,12 @@
 5. Удалите или защитите `subscribe.php` (HTTP-auth / запрет в `.htaccess`), чтобы посторонние не перерегистрировали вебхук.
 
 6. Проверка доступности: `https://ваш-домен.ru/max-bot/health.php` → `ok`
+
+## Картинка в приветствии
+
+1. Загрузите изображение по [POST /uploads?type=image](https://dev.max.ru/docs-api/methods/POST/uploads)
+2. `token` из ответа — в `config.php` → `welcome_image_token` (пусто = только текст)
+3. Картинка показывается **перед** видео, если задано и то и другое
 
 ## Видео в приветствии
 
@@ -90,3 +96,12 @@
 | `health.php` | Проверка, что хост отдаёт PHP |
 | `src/MaxClient.php` | HTTP-клиент API |
 | `src/BotHandler.php` | Сценарии бота |
+
+
+curl.exe -X POST "https://iu.oneme.ru/uploadImage?apiToken=SyUUlvwtld5xDnpcp%2BLqI%2FT4Kd5GewDEpBm42IA2FZjZLxZ6d6WlbMcOFPpDUkZoY6M4toLtxCuaxG0p2hlhAb%2FfuUUK%2FBNAbEyCyJAvOdvEe%2FAg3zlKBYLQgcHlpvCicPKe%2Fcdf70E0zLbpqXj6cA%3D%3D&photoIds=LHl3RTuVL4iB3iH1RJfsvDn0b6PT10SxSZ1fK1Onmgvb9hWT%2ByRcnQ%3D%3D" `
+  -H "Content-Type: multipart/form-data" `
+  -F "data=@C:\projects\1.jpg"
+
+
+  B3iH1RJfsvDn0b6PT10SxSZ1fK1Onmgvb9hWT%2ByRcnQ%3D%3D" `\x0a  -H "Content-Type: multipart/form-data" `\x0a  -F "data=@C:\x5cprojects\x5c1.jpg";35c14cc2-89b0-42bd-bd30-91a189aaeeba{"photos":{"LHl3RTuVL4iB3iH1RJfsvDn0b6PT10SxSZ1fK1Onmgvb9hWT+yRcnQ\u003d\u003d":{"token":"g3z0OnUP9pYNPqbk32ztRjYwBRJVzZi7lyGJ7MDa57hMXdivQ/
+cAgb8HJq/oPDtr00HXLYlzrqR0/M5c5WLZrMeXnc+z4YnxiGggnXTeKoBl53C9nl1kO1xvvoGxFtQo0Dnjq7tqUIsWJVDy+jv1mJXpIHg6p4lW"}}}

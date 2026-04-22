@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Сценарии: приветствие + кнопки (2× контакт, онлайн-каталог), уведомления в группу.
+ * Сценарии: приветствие + кнопка контакта, опционально картинка/видео, уведомления в группу.
  */
 final class BotHandler
 {
@@ -201,14 +201,21 @@ final class BotHandler
     private function buildWelcomeBody(string $text): array
     {
         $format = (string) ($this->config['format'] ?? 'markdown');
-        $videoToken = trim((string) ($this->config['welcome_video_token'] ?? ''));
         $attachments = [
             $this->inlineKeyboardAttachment(),
         ];
+        $videoToken = trim((string) ($this->config['welcome_video_token'] ?? ''));
         if ($videoToken !== '') {
             array_unshift($attachments, [
                 'type' => 'video',
                 'payload' => ['token' => $videoToken],
+            ]);
+        }
+        $imageToken = trim((string) ($this->config['welcome_image_token'] ?? ''));
+        if ($imageToken !== '') {
+            array_unshift($attachments, [
+                'type' => 'image',
+                'payload' => ['token' => $imageToken],
             ]);
         }
         return [
@@ -227,20 +234,7 @@ final class BotHandler
                     [
                         [
                             'type' => 'request_contact',
-                            'text' => 'Вышлите презентацию в чат',
-                        ],
-                    ],
-                    [
-                        [
-                            'type' => 'request_contact',
-                            'text' => 'Проконсультировать меня',
-                        ],
-                    ],
-                    [
-                        [
-                            'type' => 'callback',
-                            'text' => 'Онлайн-каталог',
-                            'payload' => self::CB_CATALOG,
+                            'text' => 'Хочу знать',
                         ],
                     ],
                 ],
