@@ -1,0 +1,6 @@
+# Ограничьте доступ к config при необходимости (на некоторых хостингах Deny в корне max-bot)
+<IfModule mod_authz_core.c>
+  <Files "config.php">
+    Require all denied
+  </Files>
+</IfModule>
