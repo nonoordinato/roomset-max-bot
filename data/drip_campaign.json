@@ -1,0 +1,22 @@
+{
+    "steps": [
+        {
+            "id": "day2",
+            "after_days": 2,
+            "enabled": true,
+            "text": "Напоминание: скидка ещё действует. Напишите нам, если остались вопросы по покрытиям.",
+            "image_tokens": [],
+            "video_token": "",
+            "file_token": ""
+        },
+        {
+            "id": "day4",
+            "after_days": 4,
+            "enabled": true,
+            "text": "Примеры работ и консультация — в шоуруме или по телефону. Ждём вас!",
+            "image_tokens": [],
+            "video_token": "",
+            "file_token": ""
+        }
+    ]
+}

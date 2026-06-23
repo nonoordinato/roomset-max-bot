@@ -1,8 +1,12 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/UserStore.php';
+require_once __DIR__ . '/BitrixClient.php';
+require_once __DIR__ . '/MessageBuilder.php';
+
 /**
- * Сценарии: приветствие + кнопка контакта, опционально картинка/видео, уведомления в группу.
+ * Воронка: старт → контакт → шоурум + меню; Битрикс24; уведомления в группу.
  */
 final class BotHandler
 {
@@ -11,6 +15,8 @@ final class BotHandler
     /** @var array<string, mixed> */
     private array $config;
     private string $projectRoot;
+    private UserStore $userStore;
+    private BitrixClient $bitrix;
 
     /**
      * @param array<string, mixed> $config
@@ -20,6 +26,8 @@ final class BotHandler
         $this->api = $api;
         $this->config = $config;
         $this->projectRoot = $projectRoot ?? dirname(__DIR__);
+        $this->userStore = new UserStore($this->projectRoot);
+        $this->bitrix = new BitrixClient();
     }
 
     /**
@@ -57,6 +65,7 @@ final class BotHandler
         $userId = (int) $user['user_id'];
         $startPayload = $this->extractStartPayloadFromBotStarted($u);
         $this->saveUserStartSource($userId, $startPayload);
+        $this->userStore->touchStarted($userId);
         $line = (string) ($this->config['welcome_text'] ?? 'Здравствуйте!');
         $body = $this->buildWelcomeBody($line);
         $this->api->sendMessageToUser($userId, $body);
@@ -135,13 +144,8 @@ final class BotHandler
                 $this->api->answerCallback($callbackId, 'Не удалось определить пользователя');
                 return;
             }
-            $text = (string) ($this->config['catalog_text'] ?? 'Каталог пока пуст.');
-            $format = (string) ($this->config['format'] ?? 'markdown');
-            $this->api->sendMessageToUser($uid, [
-                'text' => $text,
-                'format' => $format,
-            ]);
-            $this->api->answerCallback($callbackId, 'Онлайн-каталог отправлен в чат');
+            $this->sendCatalogToUser($uid);
+            $this->api->answerCallback($callbackId, 'Каталог отправлен в чат');
             return;
         }
         $this->api->answerCallback($callbackId, 'OK');
@@ -170,31 +174,184 @@ final class BotHandler
             return;
         }
         if ($this->messageHasContact($body)) {
-            $phone = $this->extractPhoneFromMessageBody($body);
-            $line = 'Спасибо! Мы свяжемся с вами по телефону или в чате'
-                . ($phone !== '' ? ': ' . $phone : ' — контакт получен.');
-            $this->api->sendMessageToUser(
-                $userId,
-                ['text' => $line, 'format' => 'markdown']
+            $this->onContactReceived($userId, $message, $body);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $message
+     * @param array<string, mixed> $body
+     */
+    private function onContactReceived(int $userId, array $message, array $body): void
+    {
+        $phone = $this->extractPhoneFromMessageBody($body);
+        $sender = $message['sender'] ?? null;
+        $cName = is_array($sender) ? (string) ($sender['name'] ?? '') : '';
+        $source = $this->readUserStartSource($userId);
+        $firstContact = !$this->userStore->hasContact($userId);
+
+        $thanks = 'Спасибо! Мы свяжемся с вами по телефону или в чате'
+            . ($phone !== '' ? ': ' . $phone : ' — контакт получен.');
+        $this->api->sendMessageToUser($userId, ['text' => $thanks, 'format' => 'markdown']);
+
+        if ($firstContact) {
+            $this->userStore->markContact($userId);
+            $this->sendShowroomToUser($userId);
+            $this->sendPostContactMenu($userId);
+            $this->createBitrixLeadIfConfigured($userId, $cName, $phone, $source);
+        }
+
+        $g = $this->resolveGroupChatId();
+        if ($g !== null) {
+            $p = $phone !== '' ? $phone : 'см. vcf в логах бота';
+            $profileMd = $this->maxUserProfileMarkdownLink($userId, $cName);
+            $sourceLine = $source !== '' ? "\n**Источник:** `" . $this->esc($source) . "`" : '';
+            $this->safeSendToGroup(
+                $g,
+                "**Контакт от клиента**\n" . $profileMd . "\n**Тел.:** " . $p . $sourceLine
             );
-            $g = $this->resolveGroupChatId();
-            if ($g !== null) {
-                $sender = $message['sender'] ?? null;
-                $cName = is_array($sender) ? (string) ($sender['name'] ?? '') : '';
-                $p = $phone !== '' ? $phone : 'см. vcf в логах бота';
-                $profileMd = $this->maxUserProfileMarkdownLink($userId, $cName);
-                $source = $this->readUserStartSource($userId);
-                $sourceLine = $source !== '' ? "\n**Источник:** `" . $this->esc($source) . "`" : '';
-                $this->safeSendToGroup(
-                    $g,
-                    "**Контакт от клиента**\n" . $profileMd . "\n**Тел.:** " . $p . $sourceLine
-                );
-            } else {
-                $this->logLine(
-                    'Контакт от user_id=' . $userId . ' не отправлен в группу: нет data/group_chat_id и group_chat_id=0 в config. '
-                    . 'Событие bot_added не пришло (перезапишите вебхук + удалите/добавьте бота в группу) или укажите group_chat_id в config.php'
-                );
+        } elseif ($firstContact) {
+            $this->logLine(
+                'Контакт от user_id=' . $userId . ' не отправлен в группу: нет data/group_chat_id и group_chat_id=0 в config. '
+                . 'Событие bot_added не пришло (перезапишите вебхук + удалите/добавьте бота в группу) или укажите group_chat_id в config.php'
+            );
+        }
+    }
+
+    private function sendShowroomToUser(int $userId): void
+    {
+        $format = (string) ($this->config['format'] ?? 'markdown');
+        $text = (string) ($this->config['showroom_text'] ?? '');
+        $text = $this->appendDiscountText($text);
+        $images = $this->config['showroom_image_tokens'] ?? [];
+        if (!is_array($images)) {
+            $images = [];
+        }
+        $video = (string) ($this->config['showroom_video_token'] ?? '');
+        $bodies = MessageBuilder::buildBodiesWithMedia(
+            $text,
+            $format,
+            array_map('strval', $images),
+            $video,
+            ''
+        );
+        if ($bodies === [] && $text !== '') {
+            $bodies = [MessageBuilder::text($text, $format)];
+        }
+        foreach ($bodies as $body) {
+            if (($body['text'] ?? '') === '' && empty($body['attachments'])) {
+                continue;
             }
+            $this->api->sendMessageToUser($userId, $body);
+        }
+    }
+
+    private function appendDiscountText(string $text): string
+    {
+        $percent = (int) ($this->config['discount_percent'] ?? 3);
+        $days = (int) ($this->config['discount_days'] ?? 7);
+        if ($percent <= 0 || $days <= 0) {
+            return $text;
+        }
+        $line = "\n\n**Скидка {$percent}%** действует {$days} дн. с момента отправки контакта.";
+        return $text === '' ? trim($line) : $text . $line;
+    }
+
+    private function sendPostContactMenu(int $userId): void
+    {
+        $rows = $this->postContactMenuRows();
+        if ($rows === []) {
+            return;
+        }
+        $format = (string) ($this->config['format'] ?? 'markdown');
+        $this->api->sendMessageToUser($userId, MessageBuilder::text(
+            (string) ($this->config['post_contact_menu_hint'] ?? 'Выберите действие:'),
+            $format,
+            [MessageBuilder::inlineKeyboard($rows)]
+        ));
+    }
+
+    /**
+     * @return list<list<array<string, mixed>>>
+     */
+    private function postContactMenuRows(): array
+    {
+        $rows = [];
+        $rows[] = [[
+            'type' => 'callback',
+            'text' => (string) ($this->config['catalog_button_text'] ?? 'Получить каталог'),
+            'payload' => self::CB_CATALOG,
+        ]];
+        $channelUrl = trim((string) ($this->config['channel_url'] ?? ''));
+        if ($channelUrl !== '') {
+            $rows[] = [[
+                'type' => 'link',
+                'text' => (string) ($this->config['channel_button_text'] ?? 'Официальный канал'),
+                'url' => $channelUrl,
+            ]];
+        }
+        return $rows;
+    }
+
+    private function sendCatalogToUser(int $userId): void
+    {
+        $format = (string) ($this->config['format'] ?? 'markdown');
+        $mode = (string) ($this->config['catalog_mode'] ?? 'link');
+        $fileToken = trim((string) ($this->config['catalog_file_token'] ?? ''));
+        if ($mode === 'file' && $fileToken !== '') {
+            $this->api->sendMessageToUser($userId, MessageBuilder::text(
+                (string) ($this->config['catalog_file_caption'] ?? 'Каталог во вложении:'),
+                $format,
+                [['type' => 'file', 'payload' => ['token' => $fileToken]]]
+            ));
+            return;
+        }
+        $pdfUrl = trim((string) ($this->config['catalog_pdf_url'] ?? ''));
+        if ($pdfUrl !== '') {
+            $caption = (string) ($this->config['catalog_link_text'] ?? 'Каталог:');
+            $this->api->sendMessageToUser($userId, [
+                'text' => $caption . "\n" . $pdfUrl,
+                'format' => $format,
+            ]);
+            return;
+        }
+        $text = (string) ($this->config['catalog_text'] ?? 'Каталог пока пуст.');
+        $this->api->sendMessageToUser($userId, ['text' => $text, 'format' => $format]);
+    }
+
+    private function createBitrixLeadIfConfigured(int $userId, string $name, string $phone, string $source): void
+    {
+        $webhook = trim((string) ($this->config['bitrix24_webhook_url'] ?? ''));
+        if ($webhook === '') {
+            return;
+        }
+        $title = (string) ($this->config['bitrix_lead_title'] ?? 'Лид из MAX');
+        $profile = 'max://user/' . $userId;
+        $comments = "MAX user_id: {$userId}\nПрофиль: {$profile}";
+        if ($source !== '') {
+            $comments .= "\nИсточник: {$source}";
+        }
+        $fields = [
+            'TITLE' => $title,
+            'NAME' => $name !== '' ? $name : 'Клиент MAX',
+            'COMMENTS' => $comments,
+        ];
+        if ($phone !== '') {
+            $fields['PHONE'] = [['VALUE' => $phone, 'VALUE_TYPE' => 'WORK']];
+        }
+        $sourceId = trim((string) ($this->config['bitrix_source_id'] ?? ''));
+        if ($sourceId !== '') {
+            $fields['SOURCE_ID'] = $sourceId;
+        }
+        $sourceDesc = trim((string) ($this->config['bitrix_source_description'] ?? ''));
+        if ($sourceDesc !== '') {
+            $fields['SOURCE_DESCRIPTION'] = $source !== '' ? $sourceDesc . ': ' . $source : $sourceDesc;
+        }
+        try {
+            $this->bitrix->addLead($webhook, $fields);
+            $this->logApp('Bitrix lead created for user_id=' . $userId);
+        } catch (Throwable $e) {
+            $this->logApp('Bitrix error user_id=' . $userId . ': ' . $e->getMessage());
         }
     }
 
@@ -227,17 +384,40 @@ final class BotHandler
 
     private function inlineKeyboardAttachment(): array
     {
+        $labels = $this->config['start_contact_buttons'] ?? null;
+        if (!is_array($labels) || $labels === []) {
+            $labels = $this->config['contact_buttons'] ?? null;
+        }
+        if (!is_array($labels) || $labels === []) {
+            $labels = ['Узнать цены', 'Выслать примеры работ'];
+        }
+        $rows = [];
+        foreach ($labels as $label) {
+            $t = trim((string) $label);
+            if ($t === '') {
+                continue;
+            }
+            $rows[] = [
+                [
+                    'type' => 'request_contact',
+                    'text' => $t,
+                ],
+            ];
+        }
+        if ($rows === []) {
+            $rows = [
+                [
+                    [
+                        'type' => 'request_contact',
+                        'text' => 'Оставить контакт',
+                    ],
+                ],
+            ];
+        }
         return [
             'type' => 'inline_keyboard',
             'payload' => [
-                'buttons' => [
-                    [
-                        [
-                            'type' => 'request_contact',
-                            'text' => 'Хочу знать',
-                        ],
-                    ],
-                ],
+                'buttons' => $rows,
             ],
         ];
     }

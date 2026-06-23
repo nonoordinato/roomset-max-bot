@@ -2,15 +2,27 @@
 
 ## [Unreleased]
 
+### Added
+- Админка: вкладки **Пользователи**, **Лог**, **Файлы data/** — просмотр `data/users/`, хвоста `bot.log`, `group_chat_id`, источников и `drip_campaign.json`.
+- Интеграция **Битрикс24**: `BitrixClient`, создание лида при первом контакте (`bitrix24_webhook_url` в config).
+- Воронка после контакта: шоурум (`showroom_*`), скидка (`discount_percent` / `discount_days`), меню «Получить каталог» + «Официальный канал».
+- Drip-цепочка: `data/drip_campaign.json`, профили `data/users/{id}.json`, `cron.php`, классы `UserStore`, `DripCampaign`.
+- Админка `admin/`: редактирование шагов drip, загрузка медиа в MAX (`upload.php` → token).
+- `MaxClient`: `listChats`, `createUpload`, `uploadLocalFile` для загрузки файлов.
+- `start_contact_buttons` в config (две кнопки request_contact на старте).
+
 ### Fixed
 - «Источник» (deeplink / start): чтение метки не только из `payload`, но и из `start_payload`, `start_param`, `ref` и др., если MAX отдаёт их иначе; при сбое записи `data/user_start_source` — запись в лог с префиксом `[bot]`.
 - Учтены отрицательные `chat_id` у групп MAX: разбор `bot_added`, `data/group_chat_id` и `group_chat_id` в `config` (раньше отбрасывались из‑за проверок `> 0` и `ctype_digit`).
 
 ### Added
+- `MaxClient::patchJson` и поддержка тела запроса для `PATCH`/`PUT` в HTTP-слое.
 - Уведомления в групповой чат MAX: контакт клиента, опционально запуск бота; авто-запись `chat_id` в `data/group_chat_id` при `bot_added`.
 - Событие `bot_added` в подписке вебхука (`subscribe.php`).
 
 ### Changed
+- `docs/CRON_BEGET.md`: настройка cron для drip на хостинге Beget; ссылка из `DEPLOY.md`.
+- `docs/DEPLOY.md`: пояснение, что **автозапуск** встроенного видео в MAX задаёт **клиент**, а не бот; обходы — картинка / ссылка.
 - `docs/DEPLOY.md`: пошаговые команды `curl.exe` (PowerShell) для загрузки **фото** и **видео** через [POST /uploads](https://dev.max.ru/docs-api/methods/POST/uploads), куда писать `welcome_image_token` / `welcome_video_token`.
 - Приветствие: массив `contact_buttons` — несколько кнопок с одним действием (поделиться контактом), по кнопке в ряду; пример как у «витрины» (каталог, мастер-класс, цены, вопрос).
 - Приветствие: текст «Декоративная штукатурка»; опция `welcome_image_token` (вложение `image` до видео).

@@ -26,6 +26,11 @@ final class MaxClient
         return $this->request('POST', $path, $query, $body);
     }
 
+    public function patchJson(string $path, array $query, ?array $body): array
+    {
+        return $this->request('PATCH', $path, $query, $body);
+    }
+
     public function postSubscription(string $url, array $updateTypes, string $secret): array
     {
         return $this->postJson('/subscriptions', [], [
@@ -56,6 +61,110 @@ final class MaxClient
             $body['message'] = $message;
         }
         return $this->postJson('/answers', $q, $body);
+    }
+
+    public function listChats(int $count = 100, ?int $marker = null): array
+    {
+        $q = ['count' => $count];
+        if ($marker !== null) {
+            $q['marker'] = $marker;
+        }
+        return $this->get('/chats', $q);
+    }
+
+    /**
+     * Шаг 1: POST /uploads?type=image|video|file|audio
+     *
+     * @return array<string, mixed>
+     */
+    public function createUpload(string $type): array
+    {
+        return $this->postJson('/uploads', ['type' => $type], null);
+    }
+
+    /**
+     * Шаг 2: заливка файла на url из createUpload; возвращает token (если есть в ответе).
+     */
+    public function uploadBinary(string $uploadUrl, string $localPath, ?string $fallbackToken = null): string
+    {
+        if (!is_readable($localPath)) {
+            throw new RuntimeException('Файл недоступен для чтения: ' . $localPath);
+        }
+        $ch = curl_init($uploadUrl);
+        if ($ch === false) {
+            throw new RuntimeException('curl_init failed');
+        }
+        $mime = 'application/octet-stream';
+        if (function_exists('mime_content_type')) {
+            $detected = @mime_content_type($localPath);
+            if (is_string($detected) && $detected !== '') {
+                $mime = $detected;
+            }
+        }
+        $file = new CURLFile($localPath, $mime, basename($localPath));
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 120,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => ['data' => $file],
+        ]);
+        $raw = curl_exec($ch);
+        $err = curl_error($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($raw === false) {
+            throw new RuntimeException('upload cURL: ' . $err);
+        }
+        if ($code < 200 || $code >= 300) {
+            throw new RuntimeException('upload HTTP ' . $code . ': ' . substr($raw, 0, 500));
+        }
+
+        $token = $this->parseTokenFromUploadResponse($raw);
+        if ($token !== null && $token !== '') {
+            return $token;
+        }
+        if ($fallbackToken !== null && $fallbackToken !== '') {
+            return $fallbackToken;
+        }
+        throw new RuntimeException('token не найден в ответе загрузки');
+    }
+
+    /**
+     * Полный цикл: createUpload + uploadBinary.
+     */
+    public function uploadLocalFile(string $type, string $localPath): string
+    {
+        $step1 = $this->createUpload($type);
+        $url = (string) ($step1['url'] ?? '');
+        if ($url === '') {
+            throw new RuntimeException('В ответе /uploads нет url');
+        }
+        $preToken = isset($step1['token']) ? (string) $step1['token'] : null;
+        return $this->uploadBinary($url, $localPath, $preToken);
+    }
+
+    private function parseTokenFromUploadResponse(string $raw): ?string
+    {
+        $trim = trim($raw);
+        if ($trim === '') {
+            return null;
+        }
+        if ($trim[0] === '{' || $trim[0] === '[') {
+            try {
+                /** @var array<string, mixed> $data */
+                $data = json_decode($trim, true, 512, JSON_THROW_ON_ERROR);
+                if (isset($data['token']) && is_string($data['token']) && $data['token'] !== '') {
+                    return $data['token'];
+                }
+            } catch (Throwable $e) {
+                // ignore
+            }
+        }
+        if (preg_match('/<token>([^<]+)<\/token>/i', $raw, $m)) {
+            return trim($m[1]);
+        }
+        return null;
     }
 
     private function request(string $method, string $path, array $query, ?array $body): array
@@ -89,7 +198,7 @@ final class MaxClient
             CURLOPT_HTTPHEADER => $headers,
         ]);
 
-        if ($method === 'POST' && $body !== null) {
+        if ($body !== null && in_array($method, ['POST', 'PATCH', 'PUT'], true)) {
             curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
         }
 

@@ -1,0 +1,152 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Drip-рассылка по дням от contact_at (файл data/drip_campaign.json + data/users/).
+ */
+final class DripCampaign
+{
+    private string $campaignPath;
+    private UserStore $users;
+    /** @var array<string, mixed> */
+    private array $config;
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    public function __construct(string $projectRoot, UserStore $users, array $config)
+    {
+        $this->campaignPath = rtrim($projectRoot, '/\\') . '/data/drip_campaign.json';
+        $this->users = $users;
+        $this->config = $config;
+    }
+
+    /**
+     * @return array{sent: int, errors: int}
+     */
+    public function runDue(MaxClient $api): array
+    {
+        $steps = $this->loadSteps();
+        if ($steps === []) {
+            return ['sent' => 0, 'errors' => 0];
+        }
+        $format = (string) ($this->config['format'] ?? 'markdown');
+        $delayMs = max(0, (int) ($this->config['drip_send_delay_ms'] ?? 50));
+        $sent = 0;
+        $errors = 0;
+        $now = time();
+
+        foreach ($this->users->listWithContact() as $user) {
+            $userId = (int) ($user['user_id'] ?? 0);
+            $contactAt = (int) ($user['contact_at'] ?? 0);
+            if ($userId === 0 || $contactAt === 0) {
+                continue;
+            }
+            /** @var list<string> $done */
+            $done = is_array($user['drip_sent'] ?? null) ? $user['drip_sent'] : [];
+
+            foreach ($steps as $step) {
+                if (empty($step['enabled'])) {
+                    continue;
+                }
+                $stepId = (string) ($step['id'] ?? '');
+                if ($stepId === '' || in_array($stepId, $done, true)) {
+                    continue;
+                }
+                $afterDays = max(0, (int) ($step['after_days'] ?? 0));
+                $dueAt = $contactAt + $afterDays * 86400;
+                if ($now < $dueAt) {
+                    continue;
+                }
+
+                try {
+                    $this->sendStep($api, $userId, $step, $format);
+                    $this->users->markDripSent($userId, $stepId);
+                    $sent++;
+                } catch (Throwable $e) {
+                    $errors++;
+                    $this->log('drip error user=' . $userId . ' step=' . $stepId . ': ' . $e->getMessage());
+                }
+                if ($delayMs > 0) {
+                    usleep($delayMs * 1000);
+                }
+            }
+        }
+
+        return ['sent' => $sent, 'errors' => $errors];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function loadSteps(): array
+    {
+        if (!is_readable($this->campaignPath)) {
+            return [];
+        }
+        $raw = @file_get_contents($this->campaignPath);
+        if ($raw === false || $raw === '') {
+            return [];
+        }
+        try {
+            /** @var array<string, mixed> $data */
+            $data = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        } catch (Throwable $e) {
+            return [];
+        }
+        $steps = $data['steps'] ?? [];
+        if (!is_array($steps)) {
+            return [];
+        }
+        $out = [];
+        foreach ($steps as $step) {
+            if (is_array($step)) {
+                $out[] = $step;
+            }
+        }
+        usort($out, static function (array $a, array $b): int {
+            return ((int) ($a['after_days'] ?? 0)) <=> ((int) ($b['after_days'] ?? 0));
+        });
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $step
+     */
+    private function sendStep(MaxClient $api, int $userId, array $step, string $format): void
+    {
+        $text = (string) ($step['text'] ?? '');
+        $imageTokens = $step['image_tokens'] ?? [];
+        if (!is_array($imageTokens)) {
+            $imageTokens = [];
+        }
+        $videoToken = (string) ($step['video_token'] ?? '');
+        $fileToken = (string) ($step['file_token'] ?? '');
+
+        $bodies = MessageBuilder::buildBodiesWithMedia(
+            $text,
+            $format,
+            array_map('strval', $imageTokens),
+            $videoToken,
+            $fileToken
+        );
+        if ($bodies === [] && $text !== '') {
+            $bodies = [MessageBuilder::text($text, $format)];
+        }
+        foreach ($bodies as $body) {
+            if (($body['text'] ?? '') === '' && empty($body['attachments'])) {
+                continue;
+            }
+            $api->sendMessageToUser($userId, $body);
+        }
+    }
+
+    private function log(string $message): void
+    {
+        $log = (string) ($this->config['logfile'] ?? '');
+        if ($log === '') {
+            return;
+        }
+        @file_put_contents($log, date('c') . ' [drip] ' . $message . "\n", FILE_APPEND);
+    }
+}

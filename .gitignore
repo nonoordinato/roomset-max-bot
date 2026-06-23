@@ -2,6 +2,7 @@
 /data/logs/*.log
 /data/group_chat_id
 /data/user_start_source/
+/data/users/*.json
 .htpasswd
 
 *.zip
