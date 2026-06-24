@@ -7,6 +7,7 @@
 - PHP 7.4+ с расширением **curl** и **json**
 - **HTTPS** с валидным сертификатом (самоподписанные для вебхука MAX не подходят — [требования](https://dev.max.ru/docs-api/methods/POST/subscriptions))
 - Токен бота в [business.max.ru](https://business.max.ru/self) → Чат-боты → Интеграция
+- Базовый URL API: **`https://platform-api2.max.ru`** (в `config.php` → `api_base`). До **19 июля** нужно уйти с `platform-api.max.ru`; сертификаты НУЦ Минцифры — [API_MIGRATION.md](API_MIGRATION.md).
 
 ## Установка
 
@@ -16,7 +17,7 @@
 
 3. Убедитесь, что каталог `data/logs/` доступен для записи PHP (права ~750/770).
 
-4. Зарегистрируйте вебхук в MAX (один раз), открыв в браузере (подставьте свой домен и секрет из `config.php`):
+4. Зарегистрируйте вебхук в MAX — **удобнее** вкладка **Вебхук** в `admin/` (после входа по `admin_secret`). Либо в браузере (секрет `install_secret` из `config.php`):
 
    `https://ваш-домен.ru/max-bot/subscribe.php?key=ВАSH_INSTALL_SECRET`
 
@@ -47,7 +48,7 @@ $env:MAX_BOT_TOKEN = "ВАSH_TOKEN_ИЗ_business_max_ru"
 1. Запросить ссылку загрузки:
 
 ```powershell
-curl.exe -s -S -X POST "https://platform-api.max.ru/uploads?type=image" `
+curl.exe -s -S -X POST "https://platform-api2.max.ru/uploads?type=image" `
   -H "Authorization: $env:MAX_BOT_TOKEN" -o image-step1.json
 Get-Content image-step1.json
 ```
@@ -69,7 +70,7 @@ Get-Content image-step2.txt
 1. Запросить ссылку и (часто) предварительный `token` в **одном** JSON:
 
 ```powershell
-curl.exe -s -S -X POST "https://platform-api.max.ru/uploads?type=video" `
+curl.exe -s -S -X POST "https://platform-api2.max.ru/uploads?type=video" `
   -H "Authorization: $env:MAX_BOT_TOKEN" -o video-step1.json
 Get-Content video-step1.json
 ```
@@ -118,10 +119,10 @@ Get-Content video-step2.txt
 ```powershell
 $token = "ВАSH_BOT_TOKEN"
 $body = '{"description":"Ваш текст про бота и контакты после Начать."}'
-curl.exe -s -S -X PATCH "https://platform-api.max.ru/me" `
+curl.exe -s -S -X PATCH "https://platform-api2.max.ru/me" `
   -H "Authorization: $token" -H "Content-Type: application/json; charset=utf-8" `
   -d $body
-curl.exe -s -S "https://platform-api.max.ru/me" -H "Authorization: $token"
+curl.exe -s -S "https://platform-api2.max.ru/me" -H "Authorization: $token"
 ```
 
 В **`MaxClient`**: `patchJson('/me', [], ['description' => '…'])`.
@@ -199,7 +200,7 @@ curl.exe -s -S "https://platform-api.max.ru/me" -H "Authorization: $token"
 
 Вкладки:
 
-- **Drip** — редактирование шагов, загрузка медиа в MAX (`token`).
+- **Вебхук** — регистрация подписки в MAX (кнопка, без `subscribe.php`).
 - **Пользователи** — таблица из `data/users/` (старт, контакт, отправленные drip-шаги, источник).
 - **Лог** — хвост `data/logs/bot.log` (ошибки `[drip]`, события `[group]` / `[bot]`).
 - **Файлы data/** — `group_chat_id`, источники `user_start_source`, сырой `drip_campaign.json`.
@@ -211,6 +212,7 @@ curl.exe -s -S "https://platform-api.max.ru/me" -H "Authorization: $token"
 - Не публикуйте `config.php` и токен
 - `webhook_secret` должен совпадать с тем, что передан в `POST /subscriptions`
 - Логи в `data/logs/bot.log` могут содержать персональные данные — ограничьте доступ
+- Каталоги `data/` и `src/` закрыты от прямого URL через `.htaccess` (403); `config.php` — тоже
 
 ## Файлы
 

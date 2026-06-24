@@ -10,15 +10,30 @@ $campaignPath = $ctx['campaign_path'];
 $message = '';
 $error = '';
 
-$tab = (string) ($_GET['tab'] ?? 'drip');
-if (!in_array($tab, ['drip', 'users', 'log', 'data'], true)) {
+$tab = (string) ($_GET['tab'] ?? $_POST['tab'] ?? 'drip');
+if (!in_array($tab, ['drip', 'users', 'log', 'data', 'webhook'], true)) {
     $tab = 'drip';
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed() && $tab === 'drip') {
+$webhookSuggested = '';
+$webhookResolved = '';
+$webhookResultJson = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
     adminRequireAuth();
     try {
-        if (isset($_POST['action']) && $_POST['action'] === 'save_all') {
+        if (isset($_POST['action']) && $_POST['action'] === 'register_webhook') {
+            require_once $base . '/src/WebhookSetup.php';
+            $urlInput = trim((string) ($_POST['webhook_url'] ?? ''));
+            $webhookUrl = WebhookSetup::resolveWebhookUrl(
+                $config,
+                $urlInput !== '' ? $urlInput : null
+            );
+            $r = WebhookSetup::register($config, $webhookUrl);
+            $webhookResultJson = json_encode($r, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            $message = 'Вебхук зарегистрирован в MAX.';
+            $tab = 'webhook';
+        } elseif ($tab === 'drip' && isset($_POST['action']) && $_POST['action'] === 'save_all') {
             $ids = $_POST['step_id'] ?? [];
             $days = $_POST['after_days'] ?? [];
             $texts = $_POST['text'] ?? [];
@@ -74,6 +89,12 @@ $logTail = adminTailLog($logPath, $logLines);
 $groupChatId = adminReadDataFile($base, 'group_chat_id');
 $sourceFiles = adminListUserStartSourceFiles($base);
 
+if (adminIsAuthed()) {
+    require_once $base . '/src/WebhookSetup.php';
+    $webhookSuggested = WebhookSetup::suggestedWebhookUrl();
+    $webhookResolved = WebhookSetup::resolveWebhookUrl($config, null);
+}
+
 header('Content-Type: text/html; charset=utf-8');
 ?>
 <!DOCTYPE html>
@@ -120,6 +141,7 @@ header('Content-Type: text/html; charset=utf-8');
     </form>
 <?php else: ?>
     <nav>
+        <?= adminNavTab($tab, 'webhook', 'Вебхук') ?>
         <?= adminNavTab($tab, 'drip', 'Drip') ?>
         <?= adminNavTab($tab, 'users', 'Пользователи') ?>
         <?= adminNavTab($tab, 'log', 'Лог') ?>
@@ -129,7 +151,30 @@ header('Content-Type: text/html; charset=utf-8');
     <?php if ($message !== ''): ?><p class="msg"><?= adminH($message) ?></p><?php endif; ?>
     <?php if ($error !== ''): ?><p class="err"><?= adminH($error) ?></p><?php endif; ?>
 
-    <?php if ($tab === 'users'): ?>
+    <?php if ($tab === 'webhook'): ?>
+        <h2>Вебхук MAX</h2>
+        <p class="hint">Регистрация <code>POST /subscriptions</code> для текущего бота (<code>token</code> из config.php). События: <?= adminH(implode(', ', WebhookSetup::updateTypes())) ?>.</p>
+        <?php
+        $secretErr = WebhookSetup::validateWebhookSecret($config);
+        if ($secretErr !== null): ?>
+            <p class="err"><?= adminH($secretErr) ?></p>
+        <?php endif; ?>
+        <p class="hint">API: <code><?= adminH((string) ($config['api_base'] ?? '')) ?></code></p>
+        <form method="post" class="step">
+            <input type="hidden" name="tab" value="webhook">
+            <input type="hidden" name="action" value="register_webhook">
+            <label>URL webhook.php</label>
+            <input type="url" name="webhook_url" value="<?= adminH(trim((string) ($_POST['webhook_url'] ?? $webhookResolved))) ?>" required>
+            <p class="hint">Подсказка с сервера: <code><?= adminH($webhookSuggested) ?></code>. Либо задайте <code>public_webhook_url</code> в config.php.</p>
+            <button type="submit">Зарегистрировать / обновить вебхук</button>
+        </form>
+        <?php if ($webhookResultJson !== ''): ?>
+            <h3>Ответ MAX</h3>
+            <pre class="mono log-box"><?= adminH($webhookResultJson) ?></pre>
+        <?php endif; ?>
+        <p class="hint">Альтернатива: <code>subscribe.php?key=install_secret</code> (без входа в админку). После настройки ограничьте доступ к subscribe.php.</p>
+
+    <?php elseif ($tab === 'users'): ?>
         <h2>Пользователи</h2>
         <p class="hint">Данные из <code>data/users/*.json</code> и источников <code>data/user_start_source/</code>.</p>
         <div class="stats">

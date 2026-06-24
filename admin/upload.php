@@ -30,7 +30,7 @@ require_once $base . '/src/MaxClient.php';
 
 try {
     $client = new MaxClient(
-        (string) ($config['api_base'] ?? 'https://platform-api.max.ru'),
+        (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
         (string) $config['token']
     );
     $token = $client->uploadLocalFile($type, $tmp);

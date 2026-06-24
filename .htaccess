@@ -1,4 +1,4 @@
-# Ограничьте доступ к config при необходимости (на некоторых хостингах Deny в корне max-bot)
+# Ограничение прямого доступа по URL (Apache на Beget и аналогах)
 <IfModule mod_authz_core.c>
   <Files "config.php">
     Require all denied

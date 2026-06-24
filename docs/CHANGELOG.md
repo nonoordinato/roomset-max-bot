@@ -3,13 +3,17 @@
 ## [Unreleased]
 
 ### Added
-- Админка: вкладки **Пользователи**, **Лог**, **Файлы data/** — просмотр `data/users/`, хвоста `bot.log`, `group_chat_id`, источников и `drip_campaign.json`.
+- Админка: вкладка **Вебхук** — регистрация подписки MAX (`WebhookSetup`, кнопка вместо только `subscribe.php`).
+- Админка: вкладки **Пользователи**, **Лог**, **Файлы data/** — просмотр `data/users/`, лога, файлов в `data/`.
 - Интеграция **Битрикс24**: `BitrixClient`, создание лида при первом контакте (`bitrix24_webhook_url` в config).
 - Воронка после контакта: шоурум (`showroom_*`), скидка (`discount_percent` / `discount_days`), меню «Получить каталог» + «Официальный канал».
 - Drip-цепочка: `data/drip_campaign.json`, профили `data/users/{id}.json`, `cron.php`, классы `UserStore`, `DripCampaign`.
 - Админка `admin/`: редактирование шагов drip, загрузка медиа в MAX (`upload.php` → token).
 - `MaxClient`: `listChats`, `createUpload`, `uploadLocalFile` для загрузки файлов.
 - `start_contact_buttons` в config (две кнопки request_contact на старте).
+
+### Security
+- Прямой доступ по URL к `data/` и `src/` запрещён (`.htaccess`); `config.php` закрыт в корневом `.htaccess`.
 
 ### Fixed
 - «Источник» (deeplink / start): чтение метки не только из `payload`, но и из `start_payload`, `start_param`, `ref` и др., если MAX отдаёт их иначе; при сбое записи `data/user_start_source` — запись в лог с префиксом `[bot]`.
@@ -21,7 +25,8 @@
 - Событие `bot_added` в подписке вебхука (`subscribe.php`).
 
 ### Changed
-- `docs/CRON_BEGET.md`: настройка cron для drip на хостинге Beget; ссылка из `DEPLOY.md`.
+- Базовый URL API: `platform-api2.max.ru` (вместо `platform-api.max.ru`); документ [API_MIGRATION.md](API_MIGRATION.md).
+- Админка: вкладка **Вебхук** (`WebhookSetup`), регистрация подписки кнопкой.
 - `docs/DEPLOY.md`: пояснение, что **автозапуск** встроенного видео в MAX задаёт **клиент**, а не бот; обходы — картинка / ссылка.
 - `docs/DEPLOY.md`: пошаговые команды `curl.exe` (PowerShell) для загрузки **фото** и **видео** через [POST /uploads](https://dev.max.ru/docs-api/methods/POST/uploads), куда писать `welcome_image_token` / `welcome_video_token`.
 - Приветствие: массив `contact_buttons` — несколько кнопок с одним действием (поделиться контактом), по кнопке в ряду; пример как у «витрины» (каталог, мастер-класс, цены, вопрос).

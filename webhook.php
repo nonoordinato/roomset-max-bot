@@ -67,7 +67,7 @@ if (function_exists('fastcgi_finish_request')) {
 
 try {
     $client = new MaxClient(
-        (string) ($config['api_base'] ?? 'https://platform-api.max.ru'),
+        (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
         (string) $config['token']
     );
     $handler = new BotHandler($client, $config);

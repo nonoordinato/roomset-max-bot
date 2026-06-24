@@ -37,7 +37,7 @@ header('Content-Type: text/plain; charset=utf-8');
 
 try {
     $client = new MaxClient(
-        (string) ($config['api_base'] ?? 'https://platform-api.max.ru'),
+        (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
         (string) $config['token']
     );
     $users = new UserStore($base);
