@@ -11,13 +11,15 @@
 
 ## Установка
 
-1. Загрузите папку `max-bot` на хостинг (например `public_html/max-bot/` или рядом с WordPress, **не** перезаписывайте `wp-config.php`).
+Пошагово для **теста на поддомене Beget** `bot.room-set.ru` (параллельно с продом): [DEPLOY_BEGET_BOT_ROOM_SET.md](DEPLOY_BEGET_BOT_ROOM_SET.md).
+
+1. Загрузите папку `max-bot` на хостинг (например `public_html/max-bot/` или **корень поддомена** `bot.room-set.ru/`, рядом с WordPress — **не** перезаписывайте `wp-config.php`).
 
 2. Скопируйте `config.example.php` → `config.php`, укажите `token`, `webhook_secret` (только латиница, цифры, `_`, `-`, длина 5–256).
 
 3. Убедитесь, что каталог `data/logs/` доступен для записи PHP (права ~750/770).
 
-4. Зарегистрируйте вебхук в MAX — **удобнее** вкладка **Вебхук** в `admin/` (после входа по `admin_secret`). Либо в браузере (секрет `install_secret` из `config.php`):
+4. Зарегистрируйте вебхук в MAX — вкладка **Подключение** в `admin/` (после входа). Либо в браузере (секрет `install_secret` из `config.php`):
 
    `https://ваш-домен.ru/max-bot/subscribe.php?key=ВАSH_INSTALL_SECRET`
 
@@ -196,14 +198,15 @@ curl.exe -s -S "https://platform-api2.max.ru/me" -H "Authorization: $token"
 
 ## Админка
 
-`https://ваш-домен/max-bot/admin/` — пароль **`admin_secret`** или `?key=...` (как у `subscribe.php`).
+`https://ваш-домен/max-bot/admin/` — пароль доступа (выдаёт разработчик) или ссылка `?key=...`.
 
 Вкладки:
 
-- **Вебхук** — регистрация подписки в MAX (кнопка, без `subscribe.php`).
-- **Пользователи** — таблица из `data/users/` (старт, контакт, отправленные drip-шаги, источник).
-- **Лог** — хвост `data/logs/bot.log` (ошибки `[drip]`, события `[group]` / `[bot]`).
-- **Файлы data/** — `group_chat_id`, источники `user_start_source`, сырой `drip_campaign.json`.
+- **Рассылки** — цепочка писем после контакта, загрузка фото и видео.
+- **Подключение** — связать бота MAX с сайтом (кнопка вместо `subscribe.php`).
+- **Клиенты** — кто открыл бота и оставил контакт.
+- **Журнал** — события и ошибки (с цветовой подсветкой).
+- **Служебное** — технические данные для поддержки.
 
 После настройки ограничьте доступ к `admin/` (HTTP-auth, IP, удаление с продакшена).
 
@@ -230,5 +233,6 @@ curl.exe -s -S "https://platform-api2.max.ru/me" -H "Authorization: $token"
 | `src/DripCampaign.php` | Отправка шагов drip |
 | `data/drip_campaign.json` | Шаги рассылки |
 | `data/users/` | contact_at, drip_sent |
+| `docs/DEPLOY_BEGET_BOT_ROOM_SET.md` | Beget, поддомен bot.room-set.ru |
 | `docs/CRON_BEGET.md` | Cron на Beget (drip) |
 

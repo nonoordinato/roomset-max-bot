@@ -87,10 +87,7 @@ final class WebhookSetup
         }
 
         require_once __DIR__ . '/MaxClient.php';
-        $client = new MaxClient(
-            (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
-            $token
-        );
+        $client = MaxClient::fromConfig($config);
         return $client->postSubscription(
             $webhookUrl,
             self::updateTypes(),

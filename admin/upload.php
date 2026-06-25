@@ -29,13 +29,10 @@ $tmp = $_FILES['file']['tmp_name'];
 require_once $base . '/src/MaxClient.php';
 
 try {
-    $client = new MaxClient(
-        (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
-        (string) $config['token']
-    );
+    $client = MaxClient::fromConfig($config);
     $token = $client->uploadLocalFile($type, $tmp);
     echo json_encode(['ok' => true, 'token' => $token, 'type' => $type], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
 } catch (Throwable $e) {
     http_response_code(500);
-    echo json_encode(['error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    echo json_encode(array_merge(['ok' => false], adminApiErrorPayload($e)), JSON_UNESCAPED_UNICODE);
 }

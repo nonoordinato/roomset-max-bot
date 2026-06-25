@@ -1,0 +1,25 @@
+{
+    "welcome_text": "**ОДНА МИНУТА видео с подробностями!!!**\n\n",
+    "start_contact_buttons": [
+        "Узнать цены",
+        "Выслать примеры работ"
+    ],
+    "format": "markdown",
+    "welcome_image_token": "",
+    "welcome_video_token": "",
+    "showroom_text": "**Шоурум**\n\nАдрес, часы работы, ссылки на карты.",
+    "showroom_image_tokens": [],
+    "showroom_video_token": "",
+    "discount_percent": 3,
+    "discount_days": 7,
+    "discount_text": "**Скидка {percent}%** действует {days} дн. с момента отправки контакта.",
+    "post_contact_menu_hint": "Выберите действие:",
+    "catalog_button_text": "Получить каталог",
+    "catalog_mode": "link",
+    "catalog_pdf_url": "",
+    "catalog_file_token": "",
+    "channel_url": "",
+    "channel_button_text": "Официальный канал",
+    "showroom_enabled": true,
+    "menu_enabled": true
+}

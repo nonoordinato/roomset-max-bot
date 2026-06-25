@@ -4,6 +4,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/UserStore.php';
 require_once __DIR__ . '/BitrixClient.php';
 require_once __DIR__ . '/MessageBuilder.php';
+require_once __DIR__ . '/DripCampaign.php';
+require_once __DIR__ . '/TestMode.php';
 
 /**
  * Воронка: старт → контакт → шоурум + меню; Битрикс24; уведомления в группу.
@@ -69,6 +71,10 @@ final class BotHandler
         $line = (string) ($this->config['welcome_text'] ?? 'Здравствуйте!');
         $body = $this->buildWelcomeBody($line);
         $this->api->sendMessageToUser($userId, $body);
+
+        if (TestMode::isEnabled($this->projectRoot)) {
+            $this->runTestFunnel($userId);
+        }
 
         if (!empty($this->config['group_notify_on_start'])) {
             $g = $this->resolveGroupChatId();
@@ -194,10 +200,17 @@ final class BotHandler
             . ($phone !== '' ? ': ' . $phone : ' — контакт получен.');
         $this->api->sendMessageToUser($userId, ['text' => $thanks, 'format' => 'markdown']);
 
-        if ($firstContact) {
-            $this->userStore->markContact($userId);
-            $this->sendShowroomToUser($userId);
-            $this->sendPostContactMenu($userId);
+        $this->userStore->markContact($userId, $cName, $phone);
+
+        if (TestMode::isEnabled($this->projectRoot)) {
+            $this->runTestFunnel($userId);
+        } elseif ($firstContact) {
+            if ($this->isFunnelStepEnabled('showroom_enabled')) {
+                $this->sendShowroomToUser($userId);
+            }
+            if ($this->isFunnelStepEnabled('menu_enabled')) {
+                $this->sendPostContactMenu($userId);
+            }
             $this->createBitrixLeadIfConfigured($userId, $cName, $phone, $source);
         }
 
@@ -216,6 +229,23 @@ final class BotHandler
                 . 'Событие bot_added не пришло (перезапишите вебхук + удалите/добавьте бота в группу) или укажите group_chat_id в config.php'
             );
         }
+    }
+
+    private function isFunnelStepEnabled(string $key): bool
+    {
+        if (!array_key_exists($key, $this->config)) {
+            return true;
+        }
+        return !empty($this->config[$key]);
+    }
+
+    private function runTestFunnel(int $userId): void
+    {
+        $this->logLine('[test] полная воронка user_id=' . $userId);
+        $this->sendShowroomToUser($userId);
+        $this->sendPostContactMenu($userId);
+        $drip = new DripCampaign($this->projectRoot, $this->userStore, $this->config);
+        $drip->sendAllStepsToUser($this->api, $userId);
     }
 
     private function sendShowroomToUser(int $userId): void
@@ -242,7 +272,11 @@ final class BotHandler
             if (($body['text'] ?? '') === '' && empty($body['attachments'])) {
                 continue;
             }
-            $this->api->sendMessageToUser($userId, $body);
+            try {
+                $this->api->sendMessageToUser($userId, $body);
+            } catch (Throwable $e) {
+                $this->logLine('Шоурум user_id=' . $userId . ': ' . $e->getMessage());
+            }
         }
     }
 
@@ -253,8 +287,16 @@ final class BotHandler
         if ($percent <= 0 || $days <= 0) {
             return $text;
         }
-        $line = "\n\n**Скидка {$percent}%** действует {$days} дн. с момента отправки контакта.";
-        return $text === '' ? trim($line) : $text . $line;
+        $template = trim((string) ($this->config['discount_text'] ?? ''));
+        if ($template === '') {
+            $template = '**Скидка {percent}%** действует {days} дн. с момента отправки контакта.';
+        }
+        $line = str_replace(
+            ['{percent}', '{days}'],
+            [(string) $percent, (string) $days],
+            $template
+        );
+        return $text === '' ? $line : $text . "\n\n" . $line;
     }
 
     private function sendPostContactMenu(int $userId): void
@@ -370,10 +412,10 @@ final class BotHandler
         }
         $imageToken = trim((string) ($this->config['welcome_image_token'] ?? ''));
         if ($imageToken !== '') {
-            array_unshift($attachments, [
-                'type' => 'image',
-                'payload' => ['token' => $imageToken],
-            ]);
+            $imageAtt = MessageBuilder::imageAttachmentFromCode($imageToken);
+            if ($imageAtt !== null) {
+                array_unshift($attachments, $imageAtt);
+            }
         }
         return [
             'text' => $text,

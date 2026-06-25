@@ -111,6 +111,38 @@ final class DripCampaign
     }
 
     /**
+     * Режим тестирования: все шаги цепочки сразу, без enabled / after_days / drip_sent.
+     */
+    public function sendAllStepsToUser(MaxClient $api, int $userId): void
+    {
+        $steps = $this->loadSteps();
+        if ($steps === []) {
+            return;
+        }
+        $format = (string) ($this->config['format'] ?? 'markdown');
+        $delayMs = max(0, (int) ($this->config['drip_send_delay_ms'] ?? 50));
+        foreach ($steps as $step) {
+            try {
+                $this->sendStep($api, $userId, $step, $format);
+            } catch (Throwable $e) {
+                $this->log('[test] drip user=' . $userId . ' step=' . ($step['id'] ?? '?') . ': ' . $e->getMessage());
+            }
+            if ($delayMs > 0) {
+                usleep($delayMs * 1000);
+            }
+        }
+    }
+
+    private function log(string $message): void
+    {
+        $log = (string) ($this->config['logfile'] ?? '');
+        if ($log === '') {
+            return;
+        }
+        @file_put_contents($log, date('c') . ' [drip] ' . $message . "\n", FILE_APPEND);
+    }
+
+    /**
      * @param array<string, mixed> $step
      */
     private function sendStep(MaxClient $api, int $userId, array $step, string $format): void
@@ -139,14 +171,5 @@ final class DripCampaign
             }
             $api->sendMessageToUser($userId, $body);
         }
-    }
-
-    private function log(string $message): void
-    {
-        $log = (string) ($this->config['logfile'] ?? '');
-        if ($log === '') {
-            return;
-        }
-        @file_put_contents($log, date('c') . ' [drip] ' . $message . "\n", FILE_APPEND);
     }
 }

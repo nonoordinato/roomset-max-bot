@@ -1,8 +1,15 @@
 /config.php
+/certs/ca-bundle.pem
+/certs/ca-minimal.pem
+/certs/.runtime-ca.pem
+/certs/*.pem
+/certs/*.cer
 /data/logs/*.log
 /data/group_chat_id
+/data/test_mode
 /data/user_start_source/
 /data/users/*.json
+/data/funnel.json
 .htpasswd
 
 *.zip

@@ -54,7 +54,7 @@ final class UserStore
         $this->save($userId, $u);
     }
 
-    public function markContact(int $userId): void
+    public function markContact(int $userId, ?string $name = null, ?string $phone = null): void
     {
         $u = $this->load($userId) ?? ['user_id' => $userId];
         $u['user_id'] = $userId;
@@ -63,6 +63,14 @@ final class UserStore
         }
         if (empty($u['contact_at'])) {
             $u['contact_at'] = time();
+        }
+        $name = $name !== null ? trim($name) : '';
+        $phone = $phone !== null ? trim($phone) : '';
+        if ($name !== '') {
+            $u['contact_name'] = $name;
+        }
+        if ($phone !== '') {
+            $u['contact_phone'] = $phone;
         }
         if (!isset($u['drip_sent']) || !is_array($u['drip_sent'])) {
             $u['drip_sent'] = [];

@@ -106,13 +106,13 @@ wget -O /dev/null -q "https://ваш-сайт.ru/max-bot/cron.php?key=ваш-cro
 Без писем на почту после каждого запуска (в CronTab можно указать email для вывода скриптов):
 
 ```bash
-wget -O /dev/null -q "https://ваш-сайт.ru/max-bot/cron.php?key=ваш-cron_secret" > /dev/null 2>&1
+wget -O /dev/null -q "https://bot.room-set.ru/cron.php?key=ваш-cron_secret" > /dev/null 2>&1
 ```
 
 Альтернатива через `curl`:
 
 ```bash
-curl -fsS "https://ваш-сайт.ru/max-bot/cron.php?key=ваш-cron_secret" > /dev/null 2>&1
+curl -fsS "https://bot.room-set.ru/cron.php?key=ваш-cron_secret" > /dev/null 2>&1
 ```
 
 Нажмите **«+»** / **Добавить**.
@@ -179,6 +179,7 @@ PHP должен писать в:
 
 ## См. также
 
+- Полное развёртывание на поддомене: [DEPLOY_BEGET_BOT_ROOM_SET.md](DEPLOY_BEGET_BOT_ROOM_SET.md) (`bot.room-set.ru`)
 - Общая документация: [DEPLOY.md](DEPLOY.md) (раздел «Drip-рассылка»)
 - Редактирование шагов: [админка](../admin/) (`admin_secret`)
 - Файл задачи: [cron.php](../cron.php)

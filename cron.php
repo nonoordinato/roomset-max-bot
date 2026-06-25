@@ -32,14 +32,17 @@ require_once $base . '/src/MaxClient.php';
 require_once $base . '/src/UserStore.php';
 require_once $base . '/src/MessageBuilder.php';
 require_once $base . '/src/DripCampaign.php';
+require_once $base . '/src/TestMode.php';
 
 header('Content-Type: text/plain; charset=utf-8');
 
+if (TestMode::isEnabled($base)) {
+    echo "OK test_mode=1 sent=0 errors=0\n";
+    return;
+}
+
 try {
-    $client = new MaxClient(
-        (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
-        (string) $config['token']
-    );
+    $client = MaxClient::fromConfig($config);
     $users = new UserStore($base);
     $drip = new DripCampaign($base, $users, $config);
     $result = $drip->runDue($client);

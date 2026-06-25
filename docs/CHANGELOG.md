@@ -3,6 +3,24 @@
 ## [Unreleased]
 
 ### Added
+- Режим тестирования: флаг `data/test_mode`, переключатель в админке («Служебное»); при включении — шоурум, меню и вся цепочка рассылки сразу при «Начать» и при контакте; cron пропускает drip.
+- `TestMode`, `DripCampaign::sendAllStepsToUser()`.
+- Админка: вкладка **Воронка** — приветствие, шоурум, скидка, каталог, канал в `data/funnel.json` (fallback на config.php).
+- `FunnelContent`, `data/funnel.example.json`.
+
+### Changed
+
+### Changed
+- Админка «Клиенты»: под user_id — имя и телефон при контакте.
+- Админка «Рассылки»: схема загрузка → код → вложение, сворачиваемые шаги, «сообщение» вместо «письмо».
+- Админка: `scrollbar-gutter: stable`; выровнена кнопка «Обновить» в журнале.
+- Админка: ошибки и предупреждения выделены красным, понятное пояснение (`adminExplainError`).
+- Журнал: пояснение, что показывается хвост файла без постраничного листания.
+
+### Added
+- `scripts/build-ca-bundle.php` (+ `.ps1`-обёртка) — сборка `certs/ca-bundle.pem` для обхода SSL на Beget.
+- `api-check.php` — проверка связи с MAX API после `api_ca_bundle`.
+- `api_ca_bundle` в config — обход cURL SSL на shared-хостинге.
 - Админка: вкладка **Вебхук** — регистрация подписки MAX (`WebhookSetup`, кнопка вместо только `subscribe.php`).
 - Админка: вкладки **Пользователи**, **Лог**, **Файлы data/** — просмотр `data/users/`, лога, файлов в `data/`.
 - Интеграция **Битрикс24**: `BitrixClient`, создание лида при первом контакте (`bitrix24_webhook_url` в config).
@@ -16,6 +34,7 @@
 - Прямой доступ по URL к `data/` и `src/` запрещён (`.htaccess`); `config.php` закрыт в корневом `.htaccess`.
 
 ### Fixed
+- Шоурум и рассылка: фото, видео и файл уходят одним сообщением с текстом, а не отдельными сообщениями.
 - «Источник» (deeplink / start): чтение метки не только из `payload`, но и из `start_payload`, `start_param`, `ref` и др., если MAX отдаёт их иначе; при сбое записи `data/user_start_source` — запись в лог с префиксом `[bot]`.
 - Учтены отрицательные `chat_id` у групп MAX: разбор `bot_added`, `data/group_chat_id` и `group_chat_id` в `config` (раньше отбрасывались из‑за проверок `> 0` и `ctype_digit`).
 
@@ -25,7 +44,8 @@
 - Событие `bot_added` в подписке вебхука (`subscribe.php`).
 
 ### Changed
-- Базовый URL API: `platform-api2.max.ru` (вместо `platform-api.max.ru`); документ [API_MIGRATION.md](API_MIGRATION.md).
+- Админка: чёрно-белый минималистичный интерфейс, тексты для маркетолога, журнал с подсветкой.
+- `docs/DEPLOY_BEGET_BOT_ROOM_SET.md`: пошаговое развёртывание на Beget, поддомен `bot.room-set.ru`.
 - Админка: вкладка **Вебхук** (`WebhookSetup`), регистрация подписки кнопкой.
 - `docs/DEPLOY.md`: пояснение, что **автозапуск** встроенного видео в MAX задаёт **клиент**, а не бот; обходы — картинка / ссылка.
 - `docs/DEPLOY.md`: пошаговые команды `curl.exe` (PowerShell) для загрузки **фото** и **видео** через [POST /uploads](https://dev.max.ru/docs-api/methods/POST/uploads), куда писать `welcome_image_token` / `welcome_video_token`.

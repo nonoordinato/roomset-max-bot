@@ -19,6 +19,7 @@ if (!is_readable($configPath)) {
 $config = require $configPath;
 
 require_once $base . '/src/MaxClient.php';
+require_once $base . '/src/FunnelContent.php';
 require_once $base . '/src/BotHandler.php';
 
 $secret = (string) ($config['webhook_secret'] ?? '');
@@ -66,11 +67,9 @@ if (function_exists('fastcgi_finish_request')) {
 }
 
 try {
-    $client = new MaxClient(
-        (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
-        (string) $config['token']
-    );
-    $handler = new BotHandler($client, $config);
+    $client = MaxClient::fromConfig($config, $base);
+    $config = FunnelContent::mergeConfig($config, $base);
+    $handler = new BotHandler($client, $config, $base);
     $handler->handle($update);
 } catch (Throwable $e) {
     if ($logfile !== '') {

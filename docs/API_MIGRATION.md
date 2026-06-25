@@ -69,8 +69,23 @@ API на `platform-api2.max.ru`, скорее всего, использует �
 На виртуальном хостинге вы **не** ставите CA в систему сами.
 
 1. Сначала смените `api_base` и проверьте бота в MAX.
-2. Если в `data/logs/bot.log` появляются ошибки cURL про SSL при отправке сообщений — напишите в **поддержку Beget**: просьба добавить сертификаты НУЦ Минцифры (Russian Trusted Root CA) в доверенные для PHP/cURL на сервере, согласно требованиям MAX API.
-3. Временно для диагностики можно вызвать с хостинга (если есть SSH или «Выполнить PHP»):
+2. Если в `data/logs/bot.log` или в админке появляются ошибки cURL про SSL (`unable to get local issuer certificate`) — напишите в **поддержку Beget**: просьба добавить сертификаты НУЦ Минцифры (Russian Trusted Root CA) в доверенные для PHP/cURL на сервере, согласно требованиям MAX API.
+3. **Обход без ожидания хостинга** — указать свой bundle в `config.php`:
+
+```php
+'api_ca_bundle' => __DIR__ . '/certs/ca-bundle.pem',
+```
+
+Соберите `certs/ca-bundle.pem` на компьютере:
+
+1. Скачайте с [gosuslugi.ru/crt](https://www.gosuslugi.ru/crt) `russian_trusted_root_ca.cer` и `russian_trusted_sub_ca.cer`, конвертируйте в PEM (или скачайте готовые `.pem`, если есть).
+2. Скачайте актуальный Mozilla CA bundle, например [curl.se/ca/cacert.pem](https://curl.se/ca/cacert.pem).
+3. Склейте в один файл: сначала российские корни, затем `cacert.pem`.
+4. Залейте `certs/ca-bundle.pem` на сервер (папку `certs/` не открывайте в браузере — в `.gitignore` не коммитьте прод-секреты; сам bundle можно хранить только на сервере).
+
+`MaxClient` передаёт путь в `CURLOPT_CAINFO` для всех запросов к API.
+
+4. Временно для диагностики можно вызвать с хостинга (если есть SSH или «Выполнить PHP»):
 
 ```php
 <?php

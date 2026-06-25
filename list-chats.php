@@ -34,10 +34,7 @@ require_once $base . '/src/MaxClient.php';
 
 header('Content-Type: text/plain; charset=utf-8');
 try {
-    $client = new MaxClient(
-        (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
-        (string) $config['token']
-    );
+    $client = MaxClient::fromConfig($config);
     $r = $client->get('/chats', ['count' => 100]);
     echo json_encode($r, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) . "\n\n";
     echo "Ищите в каждом элементе `chats` поле `chat_id` (тип `group` = группа). Для групп `chat_id` обычно отрицательный — это нормально.\n";

@@ -1,14 +1,18 @@
 <?php
-/**
- * Скопируйте в config.php и заполните.
- * config.php не коммитьте (в .gitignore).
- */
 
 return [
-    'token' => 'PASTE_TOKEN_FROM_business_max_ru',
+    'token' => 'f9LHodD0cOIdqjI5FBgbH0J6yglXZGqyiMHnSezH7LWdPlLgTQEJyN6zN5Dn3EhxgGTNSAm5pYdjrIGxECMl',
     // Секрет для вебхука: POST /subscriptions, заголовок X-Max-Bot-Api-Secret (только [a-zA-Z0-9_-], длина 5–256)
-    'webhook_secret' => 'change-me-secure-random',
+    'webhook_secret' => 'H7LWdPlLgTQEJyN6zN5Dn3EhxgGTNSAm5pYdjrIGxECMl',
     'api_base' => 'https://platform-api2.max.ru',
+    // Для MAX API (platform-api2.max.ru) достаточно корней НУЦ Минцифры — ca-minimal.pem (~3 КБ).
+    // ca-bundle.pem — полный Mozilla + НУЦ, если нужны другие HTTPS-запросы.
+    'api_ca_bundle' => __DIR__ . '/certs/ca-minimal.pem',
+    // На части shared-хостинга (Beget) проверка SSL к platform-api2.max.ru не работает даже с ca-minimal.pem.
+    // false = не проверять сертификат MAX API (соединение всё равно по HTTPS). Только для исходящих запросов к api_base.
+    'api_ssl_verify' => false,
+    // Тексты воронки (приветствие, шоурум, каталог…) — в админке → вкладка «Воронка», файл data/funnel.json.
+    // Значения ниже используются, пока funnel.json нет или как образец при первом сохранении.
     'welcome_text' => "**ОДНА МИНУТА видео с подробностями!!!**\n\n",
     // Кнопки на старте (обе request_contact — MAX не различает, какую нажали)
     'start_contact_buttons' => [
@@ -28,6 +32,7 @@ return [
     'showroom_video_token' => '',
     'discount_percent' => 3,
     'discount_days' => 7,
+    'discount_text' => '**Скидка {percent}%** действует {days} дн. с момента отправки контакта.',
     'post_contact_menu_hint' => 'Выберите действие:',
 
     // Меню после контакта (без повторной кнопки «Узнать цены»)
@@ -48,9 +53,9 @@ return [
     'bitrix_source_id' => '',
     'bitrix_source_description' => 'MAX',
 
-    'install_secret' => 'random-string-for-subscribe-only',
-    'admin_secret' => 'random-string-for-admin-panel',
-    'cron_secret' => 'random-string-for-cron',
+    'install_secret' => 'RENH6TNM?i1A4?DZ|K*#',
+    'admin_secret' => 'ly|o*?PrOa%@cp1Yvr9Q',
+    'cron_secret' => '#H1Ln$1~96PTWTbYmAZm',
     'public_webhook_url' => '',
     'logfile' => __DIR__ . '/data/logs/bot.log',
     'drip_send_delay_ms' => 50,
