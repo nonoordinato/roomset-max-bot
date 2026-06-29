@@ -751,8 +751,10 @@ details.step-card--add summary {
     margin: 0 0 0.75rem;
 }
 
-.js-catalog-fields {
-    margin-top: 1rem;
+.menu-btn-block {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
 }
 
 .api-check-result {

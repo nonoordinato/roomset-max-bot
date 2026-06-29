@@ -1,5 +1,5 @@
 {
-    "welcome_text": "**ОДНА МИНУТА видео с подробностями!!!**\n\n",
+    "welcome_text": "Здравствуйте! Расскажем о наших услугах.",
     "start_contact_buttons": [
         "Узнать цены",
         "Выслать примеры работ"
@@ -7,19 +7,29 @@
     "format": "markdown",
     "welcome_image_token": "",
     "welcome_video_token": "",
-    "showroom_text": "**Шоурум**\n\nАдрес, часы работы, ссылки на карты.",
+    "showroom_text": "**Как нас найти**\n\nАдрес, часы работы, ссылки на карты.",
     "showroom_image_tokens": [],
     "showroom_video_token": "",
     "discount_percent": 3,
     "discount_days": 7,
-    "discount_text": "**Скидка {percent}%** действует {days} дн. с момента отправки контакта.",
+    "discount_text": "**Скидка {percent}%** действует {days} дн. с момента контакта.",
     "post_contact_menu_hint": "Выберите действие:",
-    "catalog_button_text": "Получить каталог",
-    "catalog_mode": "link",
-    "catalog_pdf_url": "",
-    "catalog_file_token": "",
-    "channel_url": "",
-    "channel_button_text": "Официальный канал",
+    "menu_buttons": [
+        {
+            "id": "btn1",
+            "label": "Наш сайт",
+            "kind": "link",
+            "url": "https://example.com"
+        },
+        {
+            "id": "btn2",
+            "label": "Портфолио PDF",
+            "kind": "reply",
+            "reply_mode": "url",
+            "reply_url_caption": "Примеры работ:",
+            "reply_url": "https://example.com/portfolio.pdf"
+        }
+    ],
     "showroom_enabled": true,
     "menu_enabled": true
 }

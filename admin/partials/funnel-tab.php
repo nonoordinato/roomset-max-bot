@@ -2,15 +2,21 @@
 
 /** @var array<string, mixed> $funnel */
 
+require_once dirname(__DIR__, 2) . '/src/FunnelContent.php';
+
 $btnLines = implode("\n", is_array($funnel['start_contact_buttons'] ?? null) ? $funnel['start_contact_buttons'] : []);
 
-$showroomImgLines = implode("\n", is_array($funnel['showroom_image_tokens'] ?? null) ? $funnel['showroom_image_tokens'] : []);
+$followUpImgLines = implode("\n", is_array($funnel['showroom_image_tokens'] ?? null) ? $funnel['showroom_image_tokens'] : []);
 
-$catalogMode = (string) ($funnel['catalog_mode'] ?? 'link');
+$step2On = adminFunnelStepEnabled($funnel, 'showroom_enabled');
 
-$showroomOn = adminFunnelStepEnabled($funnel, 'showroom_enabled');
+$step3On = adminFunnelStepEnabled($funnel, 'menu_enabled');
 
-$menuOn = adminFunnelStepEnabled($funnel, 'menu_enabled');
+$menuButtons = is_array($funnel['menu_buttons'] ?? null) ? $funnel['menu_buttons'] : [];
+
+while (count($menuButtons) < FunnelContent::MAX_MENU_BUTTONS) {
+    $menuButtons[] = FunnelContent::emptyMenuButton(count($menuButtons));
+}
 
 ?>
 
@@ -102,13 +108,13 @@ $menuOn = adminFunnelStepEnabled($funnel, 'menu_enabled');
 
                         <p class="attachments-intro">Вложения необязательны. Код скопируйте и вставьте из блока «Загрузка файлов в MAX» выше.</p>
 
-                        <label class="field-label" for="welcome_image_token">Код фото приветствия</label>
+                        <label class="field-label" for="welcome_image_token">Код фото</label>
 
                         <input type="text" name="welcome_image_token" id="welcome_image_token" value="<?= adminH((string) ($funnel['welcome_image_token'] ?? '')) ?>">
 
 
 
-                        <label class="field-label" for="welcome_video_token">Код видео приветствия</label>
+                        <label class="field-label" for="welcome_video_token">Код видео</label>
 
                         <input type="text" name="welcome_video_token" id="welcome_video_token" value="<?= adminH((string) ($funnel['welcome_video_token'] ?? '')) ?>">
 
@@ -122,51 +128,51 @@ $menuOn = adminFunnelStepEnabled($funnel, 'menu_enabled');
 
             <details class="step-card" open>
 
-                <summary><?php adminStepSummaryHead('Шаг 2', $showroomOn, 'после первого контакта'); ?></summary>
+                <summary><?php adminStepSummaryHead('Шаг 2', $step2On, 'сообщение после первого контакта'); ?></summary>
 
-                <div class="step-body<?= $showroomOn ? '' : ' step-body--disabled' ?>">
+                <div class="step-body<?= $step2On ? '' : ' step-body--disabled' ?>">
 
-                    <?php adminStepSwitch('showroom_enabled', $showroomOn, 'showroom_enabled', 'Шаг включён'); ?>
-
-
-
-                    <label class="field-label" for="showroom_text">Текст шоурума</label>
-
-                    <textarea name="showroom_text" id="showroom_text" rows="6"><?= adminH((string) ($funnel['showroom_text'] ?? '')) ?></textarea>
+                    <?php adminStepSwitch('showroom_enabled', $step2On, 'showroom_enabled', 'Шаг включён'); ?>
 
 
 
-                    <label class="field-label" for="showroom_image_tokens">Коды фото шоурума</label>
+                    <label class="field-label" for="showroom_text">Основной текст</label>
 
-                    <p class="field-hint">По одному коду на строку — короткий token после «Отправить в MAX» (как для фото в приветствии).</p>
-
-                    <textarea name="showroom_image_tokens" id="showroom_image_tokens" rows="2" placeholder="По одному коду на строку"><?= adminH($showroomImgLines) ?></textarea>
+                    <textarea name="showroom_text" id="showroom_text" rows="6" placeholder="Любой текст: адрес, условия, описание услуги…"><?= adminH((string) ($funnel['showroom_text'] ?? '')) ?></textarea>
 
 
 
-                    <label class="field-label" for="showroom_video_token">Код видео шоурума</label>
+                    <label class="field-label" for="showroom_image_tokens">Коды фото</label>
+
+                    <p class="field-hint">По одному коду на строку.</p>
+
+                    <textarea name="showroom_image_tokens" id="showroom_image_tokens" rows="2" placeholder="По одному коду на строку"><?= adminH($followUpImgLines) ?></textarea>
+
+
+
+                    <label class="field-label" for="showroom_video_token">Код видео</label>
 
                     <input type="text" name="showroom_video_token" id="showroom_video_token" value="<?= adminH((string) ($funnel['showroom_video_token'] ?? '')) ?>">
 
 
 
-                    <label class="field-label" for="discount_percent">Скидка, %</label>
+                    <label class="field-label" for="discount_text">Дополнительный абзац (необязательно)</label>
+
+                    <p class="field-hint">Добавляется после основного текста отдельным блоком. Может быть любым: скидка, призыв, контакты. Подстановки <code>{percent}</code> и <code>{days}</code> — из полей ниже; если не нужны, просто не используйте их в тексте. Пустое поле — дополнительный абзац не отправляется.</p>
+
+                    <textarea name="discount_text" id="discount_text" rows="3" placeholder="Например: **Скидка {percent}%** действует {days} дн.&#10;Или любой другой текст без подстановок."><?= adminH((string) ($funnel['discount_text'] ?? '')) ?></textarea>
+
+
+
+                    <label class="field-label" for="discount_percent">Число для {percent}</label>
 
                     <input type="number" name="discount_percent" id="discount_percent" min="0" max="100" value="<?= (int) ($funnel['discount_percent'] ?? 0) ?>">
 
 
 
-                    <label class="field-label" for="discount_days">Скидка действует, дней</label>
+                    <label class="field-label" for="discount_days">Число для {days}</label>
 
                     <input type="number" name="discount_days" id="discount_days" min="0" value="<?= (int) ($funnel['discount_days'] ?? 0) ?>">
-
-
-
-                    <label class="field-label" for="discount_text">Текст про скидку</label>
-
-                    <p class="field-hint">Добавляется к тексту шоурума. Подставки: <code>{percent}</code> — процент, <code>{days}</code> — срок в днях. Если процент или дни = 0, блок не отправляется. Пустое поле — стандартная формулировка.</p>
-
-                    <textarea name="discount_text" id="discount_text" rows="3" placeholder="**Скидка {percent}%** действует {days} дн. с момента отправки контакта."><?= adminH((string) ($funnel['discount_text'] ?? '')) ?></textarea>
 
                 </div>
 
@@ -176,91 +182,119 @@ $menuOn = adminFunnelStepEnabled($funnel, 'menu_enabled');
 
             <details class="step-card">
 
-                <summary><?php adminStepSummaryHead('Шаг 3', $menuOn, 'каталог и канал'); ?></summary>
+                <summary><?php adminStepSummaryHead('Шаг 3', $step3On, 'кнопки действий'); ?></summary>
 
-                <div class="step-body<?= $menuOn ? '' : ' step-body--disabled' ?>">
+                <div class="step-body<?= $step3On ? '' : ' step-body--disabled' ?>">
 
-                    <?php adminStepSwitch('menu_enabled', $menuOn, 'menu_enabled', 'Шаг включён'); ?>
-
-
-
-                    <label class="field-label" for="post_contact_menu_hint">Подсказка над кнопками</label>
-
-                    <input type="text" name="post_contact_menu_hint" id="post_contact_menu_hint" value="<?= adminH((string) ($funnel['post_contact_menu_hint'] ?? '')) ?>">
+                    <?php adminStepSwitch('menu_enabled', $step3On, 'menu_enabled', 'Шаг включён'); ?>
 
 
 
-                    <label class="field-label" for="catalog_button_text">Текст кнопки каталога</label>
+                    <label class="field-label" for="post_contact_menu_hint">Текст над кнопками</label>
 
-                    <input type="text" name="catalog_button_text" id="catalog_button_text" value="<?= adminH((string) ($funnel['catalog_button_text'] ?? '')) ?>">
+                    <input type="text" name="post_contact_menu_hint" id="post_contact_menu_hint" value="<?= adminH((string) ($funnel['post_contact_menu_hint'] ?? '')) ?>" placeholder="Выберите действие:">
 
-
-
-                    <label class="field-label" for="catalog_mode">Как отдать каталог</label>
-
-                    <select name="catalog_mode" id="catalog_mode" class="js-catalog-mode">
-
-                        <option value="link" <?= $catalogMode === 'link' ? 'selected' : '' ?>>Ссылка на PDF</option>
-
-                        <option value="file" <?= $catalogMode === 'file' ? 'selected' : '' ?>>Файл во вложении MAX</option>
-
-                    </select>
+                    <p class="field-hint">До <?= (int) FunnelContent::MAX_MENU_BUTTONS ?> кнопок. Пустая подпись — кнопка не показывается.</p>
 
 
 
-                    <div class="js-catalog-fields js-catalog-fields--link" data-catalog-mode="link"<?= $catalogMode === 'file' ? ' hidden' : '' ?>>
+                    <?php foreach ($menuButtons as $i => $mb):
 
-                        <label class="field-label" for="catalog_pdf_url">Ссылка на PDF</label>
+                        $kind = (string) ($mb['kind'] ?? 'link');
 
-                        <input type="url" name="catalog_pdf_url" id="catalog_pdf_url" value="<?= adminH((string) ($funnel['catalog_pdf_url'] ?? '')) ?>">
+                        $replyMode = (string) ($mb['reply_mode'] ?? 'text');
 
+                        ?>
 
+                        <div class="menu-btn-block js-menu-btn-block" data-index="<?= (int) $i ?>">
 
-                        <label class="field-label" for="catalog_link_text">Текст перед ссылкой</label>
+                            <p class="attachments-intro"><strong>Кнопка <?= (int) $i + 1 ?></strong></p>
 
-                        <input type="text" name="catalog_link_text" id="catalog_link_text" value="<?= adminH((string) ($funnel['catalog_link_text'] ?? '')) ?>">
+                            <label class="field-label" for="menu_btn_label_<?= (int) $i ?>">Подпись на кнопке</label>
 
-
-
-                        <label class="field-label" for="catalog_text">Текст каталога, если ссылка не задана</label>
-
-                        <p class="field-hint">Запасной вариант: уходит в чат, когда клиент нажимает «Получить каталог», а ссылка на PDF пустая (и в режиме «Файл во вложении» не задан код файла). Можно перечислить позиции текстом или дать инструкцию «напишите нам — пришлём каталог». Если поле пустое, бот отправит «Каталог пока пуст.»</p>
-
-                        <textarea name="catalog_text" id="catalog_text" rows="4"><?= adminH((string) ($funnel['catalog_text'] ?? '')) ?></textarea>
-
-                    </div>
+                            <input type="text" name="menu_btn_label[]" id="menu_btn_label_<?= (int) $i ?>" value="<?= adminH((string) ($mb['label'] ?? '')) ?>" placeholder="Например: Наш сайт">
 
 
 
-                    <div class="js-catalog-fields js-catalog-fields--file" data-catalog-mode="file"<?= $catalogMode !== 'file' ? ' hidden' : '' ?>>
+                            <label class="field-label" for="menu_btn_kind_<?= (int) $i ?>">Действие</label>
 
-                        <label class="field-label" for="catalog_file_token">Код файла каталога</label>
+                            <select name="menu_btn_kind[]" id="menu_btn_kind_<?= (int) $i ?>" class="js-menu-btn-kind">
 
-                        <input type="text" name="catalog_file_token" id="catalog_file_token" value="<?= adminH((string) ($funnel['catalog_file_token'] ?? '')) ?>">
+                                <option value="link" <?= $kind === 'link' ? 'selected' : '' ?>>Открыть ссылку</option>
 
-                        <p class="field-hint">Загрузите PDF через «Отправить в MAX» (тип «Документ») и вставьте код сюда.</p>
+                                <option value="reply" <?= $kind === 'reply' ? 'selected' : '' ?>>Отправить ответ в чат</option>
 
-
-
-                        <label class="field-label" for="catalog_file_caption">Подпись к файлу</label>
-
-                        <input type="text" name="catalog_file_caption" id="catalog_file_caption" value="<?= adminH((string) ($funnel['catalog_file_caption'] ?? '')) ?>">
-
-                    </div>
+                            </select>
 
 
 
-                    <label class="field-label" for="channel_url">Ссылка на канал MAX</label>
+                            <div class="js-menu-btn-link"<?= $kind !== 'link' ? ' hidden' : '' ?>>
 
-                    <input type="url" name="channel_url" id="channel_url" value="<?= adminH((string) ($funnel['channel_url'] ?? '')) ?>">
+                                <label class="field-label" for="menu_btn_url_<?= (int) $i ?>">Ссылка</label>
+
+                                <input type="url" name="menu_btn_url[]" id="menu_btn_url_<?= (int) $i ?>" value="<?= adminH((string) ($mb['url'] ?? '')) ?>" placeholder="https://сайт.ru, VK, облако, канал MAX…">
+
+                            </div>
 
 
 
-                    <label class="field-label" for="channel_button_text">Текст кнопки канала</label>
+                            <div class="js-menu-btn-reply"<?= $kind !== 'reply' ? ' hidden' : '' ?>>
 
-                    <input type="text" name="channel_button_text" id="channel_button_text" value="<?= adminH((string) ($funnel['channel_button_text'] ?? '')) ?>">
+                                <label class="field-label" for="menu_btn_reply_mode_<?= (int) $i ?>">Что отправить по нажатию</label>
 
-                    <p class="field-hint">Если ссылка на канал пустая, кнопка канала не показывается.</p>
+                                <select name="menu_btn_reply_mode[]" id="menu_btn_reply_mode_<?= (int) $i ?>" class="js-menu-btn-reply-mode">
+
+                                    <option value="text" <?= $replyMode === 'text' ? 'selected' : '' ?>>Только текст</option>
+
+                                    <option value="url" <?= $replyMode === 'url' ? 'selected' : '' ?>>Текст и ссылка</option>
+
+                                    <option value="file" <?= $replyMode === 'file' ? 'selected' : '' ?>>Файл из MAX</option>
+
+                                </select>
+
+
+
+                                <div class="js-menu-reply-text"<?= $replyMode !== 'text' ? ' hidden' : '' ?>>
+
+                                    <label class="field-label" for="menu_btn_reply_text_<?= (int) $i ?>">Текст ответа</label>
+
+                                    <textarea name="menu_btn_reply_text[]" id="menu_btn_reply_text_<?= (int) $i ?>" rows="3"><?= adminH((string) ($mb['reply_text'] ?? '')) ?></textarea>
+
+                                </div>
+
+
+
+                                <div class="js-menu-reply-url"<?= $replyMode !== 'url' ? ' hidden' : '' ?>>
+
+                                    <label class="field-label" for="menu_btn_reply_url_caption_<?= (int) $i ?>">Текст перед ссылкой</label>
+
+                                    <input type="text" name="menu_btn_reply_url_caption[]" id="menu_btn_reply_url_caption_<?= (int) $i ?>" value="<?= adminH((string) ($mb['reply_url_caption'] ?? '')) ?>">
+
+                                    <label class="field-label" for="menu_btn_reply_url_<?= (int) $i ?>">Ссылка</label>
+
+                                    <input type="url" name="menu_btn_reply_url[]" id="menu_btn_reply_url_<?= (int) $i ?>" value="<?= adminH((string) ($mb['reply_url'] ?? '')) ?>">
+
+                                </div>
+
+
+
+                                <div class="js-menu-reply-file"<?= $replyMode !== 'file' ? ' hidden' : '' ?>>
+
+                                    <label class="field-label" for="menu_btn_reply_file_token_<?= (int) $i ?>">Код файла</label>
+
+                                    <input type="text" name="menu_btn_reply_file_token[]" id="menu_btn_reply_file_token_<?= (int) $i ?>" value="<?= adminH((string) ($mb['reply_file_token'] ?? '')) ?>">
+
+                                    <label class="field-label" for="menu_btn_reply_file_caption_<?= (int) $i ?>">Подпись к файлу</label>
+
+                                    <input type="text" name="menu_btn_reply_file_caption[]" id="menu_btn_reply_file_caption_<?= (int) $i ?>" value="<?= adminH((string) ($mb['reply_file_caption'] ?? '')) ?>">
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    <?php endforeach; ?>
 
                 </div>
 

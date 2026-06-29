@@ -2,11 +2,13 @@
 declare(strict_types=1);
 
 /**
- * Тексты и медиа воронки бота — data/funnel.json (редактируется в админке).
- * Секреты и техника остаются в config.php; при отсутствии ключа в JSON — fallback из config.
+ * Тексты и медиа воронки — data/funnel.json (редактируется в админке).
+ * Секреты и техника — config.php.
  */
 final class FunnelContent
 {
+    public const MAX_MENU_BUTTONS = 4;
+
     /** @var list<string> */
     private const KEYS = [
         'welcome_text',
@@ -21,6 +23,13 @@ final class FunnelContent
         'discount_days',
         'discount_text',
         'post_contact_menu_hint',
+        'menu_buttons',
+        'showroom_enabled',
+        'menu_enabled',
+    ];
+
+    /** Устаревшие поля каталога/канала — только чтение из старого funnel.json */
+    private const LEGACY_MENU_KEYS = [
         'catalog_button_text',
         'catalog_mode',
         'catalog_pdf_url',
@@ -30,8 +39,6 @@ final class FunnelContent
         'catalog_text',
         'channel_url',
         'channel_button_text',
-        'showroom_enabled',
-        'menu_enabled',
     ];
 
     public static function filePath(string $projectRoot): string
@@ -58,7 +65,12 @@ final class FunnelContent
                 $config[$key] = $funnel[$key];
             }
         }
-        return $config;
+        foreach (self::LEGACY_MENU_KEYS as $key) {
+            if (array_key_exists($key, $funnel)) {
+                $config[$key] = $funnel[$key];
+            }
+        }
+        return self::withMenuButtons($config);
     }
 
     /**
@@ -72,7 +84,7 @@ final class FunnelContent
             return $defaults;
         }
         $raw = self::loadRaw($path);
-        return array_merge($defaults, $raw);
+        return self::withMenuButtons(array_merge($defaults, $raw));
     }
 
     /**
@@ -109,10 +121,7 @@ final class FunnelContent
         $showroomImgRaw = (string) ($post['showroom_image_tokens'] ?? '');
         $showroomImages = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $showroomImgRaw) ?: [])));
 
-        $mode = (string) ($post['catalog_mode'] ?? 'link');
-        if (!in_array($mode, ['link', 'file'], true)) {
-            $mode = 'link';
-        }
+        $menuButtons = self::menuButtonsFromPost($post);
 
         return self::normalize([
             'welcome_text' => (string) ($post['welcome_text'] ?? ''),
@@ -127,18 +136,192 @@ final class FunnelContent
             'discount_days' => max(0, (int) ($post['discount_days'] ?? 0)),
             'discount_text' => (string) ($post['discount_text'] ?? ''),
             'post_contact_menu_hint' => (string) ($post['post_contact_menu_hint'] ?? ''),
-            'catalog_button_text' => trim((string) ($post['catalog_button_text'] ?? '')),
-            'catalog_mode' => $mode,
-            'catalog_pdf_url' => trim((string) ($post['catalog_pdf_url'] ?? '')),
-            'catalog_link_text' => (string) ($post['catalog_link_text'] ?? ''),
-            'catalog_file_token' => trim((string) ($post['catalog_file_token'] ?? '')),
-            'catalog_file_caption' => (string) ($post['catalog_file_caption'] ?? ''),
-            'catalog_text' => (string) ($post['catalog_text'] ?? ''),
-            'channel_url' => trim((string) ($post['channel_url'] ?? '')),
-            'channel_button_text' => trim((string) ($post['channel_button_text'] ?? '')),
+            'menu_buttons' => $menuButtons,
             'showroom_enabled' => !empty($post['showroom_enabled']),
             'menu_enabled' => !empty($post['menu_enabled']),
         ]);
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return list<array<string, mixed>>
+     */
+    public static function menuButtonsFromPost(array $post): array
+    {
+        $labels = $post['menu_btn_label'] ?? [];
+        $kinds = $post['menu_btn_kind'] ?? [];
+        $urls = $post['menu_btn_url'] ?? [];
+        $replyModes = $post['menu_btn_reply_mode'] ?? [];
+        $replyTexts = $post['menu_btn_reply_text'] ?? [];
+        $replyUrlCaptions = $post['menu_btn_reply_url_caption'] ?? [];
+        $replyUrls = $post['menu_btn_reply_url'] ?? [];
+        $replyFileTokens = $post['menu_btn_reply_file_token'] ?? [];
+        $replyFileCaptions = $post['menu_btn_reply_file_caption'] ?? [];
+        $out = [];
+        for ($i = 0; $i < self::MAX_MENU_BUTTONS; $i++) {
+            $label = is_array($labels) ? trim((string) ($labels[$i] ?? '')) : '';
+            if ($label === '') {
+                continue;
+            }
+            $kind = is_array($kinds) ? (string) ($kinds[$i] ?? 'link') : 'link';
+            if (!in_array($kind, ['link', 'reply'], true)) {
+                $kind = 'link';
+            }
+            $replyMode = is_array($replyModes) ? (string) ($replyModes[$i] ?? 'text') : 'text';
+            if (!in_array($replyMode, ['text', 'url', 'file'], true)) {
+                $replyMode = 'text';
+            }
+            $out[] = [
+                'id' => 'btn' . ($i + 1),
+                'label' => $label,
+                'kind' => $kind,
+                'url' => is_array($urls) ? trim((string) ($urls[$i] ?? '')) : '',
+                'reply_mode' => $replyMode,
+                'reply_text' => is_array($replyTexts) ? (string) ($replyTexts[$i] ?? '') : '',
+                'reply_url_caption' => is_array($replyUrlCaptions) ? (string) ($replyUrlCaptions[$i] ?? '') : '',
+                'reply_url' => is_array($replyUrls) ? trim((string) ($replyUrls[$i] ?? '')) : '',
+                'reply_file_token' => is_array($replyFileTokens) ? trim((string) ($replyFileTokens[$i] ?? '')) : '',
+                'reply_file_caption' => is_array($replyFileCaptions) ? (string) ($replyFileCaptions[$i] ?? '') : '',
+            ];
+        }
+        return self::normalizeMenuButtons($out);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public static function withMenuButtons(array $data): array
+    {
+        $buttons = $data['menu_buttons'] ?? null;
+        if (is_array($buttons) && $buttons !== []) {
+            $data['menu_buttons'] = self::normalizeMenuButtons($buttons);
+            return $data;
+        }
+        $data['menu_buttons'] = self::legacyMenuButtons($data);
+        return $data;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return list<array<string, mixed>>
+     */
+    public static function resolveMenuButtons(array $config): array
+    {
+        $buttons = $config['menu_buttons'] ?? null;
+        if (is_array($buttons) && $buttons !== []) {
+            return self::normalizeMenuButtons($buttons);
+        }
+        return self::legacyMenuButtons($config);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function emptyMenuButton(int $index): array
+    {
+        return [
+            'id' => 'btn' . ($index + 1),
+            'label' => '',
+            'kind' => 'link',
+            'url' => '',
+            'reply_mode' => 'text',
+            'reply_text' => '',
+            'reply_url_caption' => '',
+            'reply_url' => '',
+            'reply_file_token' => '',
+            'reply_file_caption' => '',
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return list<array<string, mixed>>
+     */
+    private static function legacyMenuButtons(array $data): array
+    {
+        $out = [];
+        $catLabel = trim((string) ($data['catalog_button_text'] ?? ''));
+        if ($catLabel !== '') {
+            $mode = (string) ($data['catalog_mode'] ?? 'link');
+            $out[] = [
+                'id' => 'catalog',
+                'label' => $catLabel,
+                'kind' => 'reply',
+                'url' => '',
+                'reply_mode' => $mode === 'file' ? 'file' : 'url',
+                'reply_text' => (string) ($data['catalog_text'] ?? ''),
+                'reply_url_caption' => (string) ($data['catalog_link_text'] ?? 'Каталог PDF:'),
+                'reply_url' => trim((string) ($data['catalog_pdf_url'] ?? '')),
+                'reply_file_token' => trim((string) ($data['catalog_file_token'] ?? '')),
+                'reply_file_caption' => (string) ($data['catalog_file_caption'] ?? 'Каталог во вложении:'),
+            ];
+        }
+        $channelUrl = trim((string) ($data['channel_url'] ?? ''));
+        $channelLabel = trim((string) ($data['channel_button_text'] ?? ''));
+        if ($channelUrl !== '' && $channelLabel !== '') {
+            $out[] = [
+                'id' => 'btn_channel',
+                'label' => $channelLabel,
+                'kind' => 'link',
+                'url' => $channelUrl,
+                'reply_mode' => 'text',
+                'reply_text' => '',
+                'reply_url_caption' => '',
+                'reply_url' => '',
+                'reply_file_token' => '',
+                'reply_file_caption' => '',
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $buttons
+     * @return list<array<string, mixed>>
+     */
+    private static function normalizeMenuButtons(array $buttons): array
+    {
+        $out = [];
+        $n = 0;
+        foreach ($buttons as $btn) {
+            if (!is_array($btn)) {
+                continue;
+            }
+            $label = trim((string) ($btn['label'] ?? ''));
+            if ($label === '') {
+                continue;
+            }
+            $kind = (string) ($btn['kind'] ?? 'link');
+            if (!in_array($kind, ['link', 'reply'], true)) {
+                $kind = 'link';
+            }
+            $replyMode = (string) ($btn['reply_mode'] ?? 'text');
+            if (!in_array($replyMode, ['text', 'url', 'file'], true)) {
+                $replyMode = 'text';
+            }
+            $id = trim((string) ($btn['id'] ?? ''));
+            if ($id === '') {
+                $n++;
+                $id = 'btn' . $n;
+            }
+            $out[] = [
+                'id' => $id,
+                'label' => $label,
+                'kind' => $kind,
+                'url' => trim((string) ($btn['url'] ?? '')),
+                'reply_mode' => $replyMode,
+                'reply_text' => (string) ($btn['reply_text'] ?? ''),
+                'reply_url_caption' => (string) ($btn['reply_url_caption'] ?? ''),
+                'reply_url' => trim((string) ($btn['reply_url'] ?? '')),
+                'reply_file_token' => trim((string) ($btn['reply_file_token'] ?? '')),
+                'reply_file_caption' => (string) ($btn['reply_file_caption'] ?? ''),
+            ];
+            if (count($out) >= self::MAX_MENU_BUTTONS) {
+                break;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -147,44 +330,30 @@ final class FunnelContent
      */
     public static function defaultsFromConfig(array $config): array
     {
-        $buttons = $config['start_contact_buttons'] ?? null;
-        if (!is_array($buttons) || $buttons === []) {
-            $buttons = $config['contact_buttons'] ?? ['Узнать цены', 'Выслать примеры работ'];
-        }
-        if (!is_array($buttons)) {
-            $buttons = [];
-        }
-
-        $images = $config['showroom_image_tokens'] ?? [];
-        if (!is_array($images)) {
-            $images = [];
+        $examplePath = dirname(__DIR__) . '/data/funnel.example.json';
+        if (is_readable($examplePath)) {
+            $fromExample = self::loadRaw($examplePath);
+            if ($fromExample !== []) {
+                return self::withMenuButtons(self::normalize($fromExample));
+            }
         }
 
-        return self::normalize([
-            'welcome_text' => (string) ($config['welcome_text'] ?? 'Здравствуйте!'),
-            'start_contact_buttons' => array_values(array_map('strval', $buttons)),
-            'format' => (string) ($config['format'] ?? 'markdown'),
-            'welcome_image_token' => (string) ($config['welcome_image_token'] ?? ''),
-            'welcome_video_token' => (string) ($config['welcome_video_token'] ?? ''),
-            'showroom_text' => (string) ($config['showroom_text'] ?? ''),
-            'showroom_image_tokens' => array_values(array_map('strval', $images)),
-            'showroom_video_token' => (string) ($config['showroom_video_token'] ?? ''),
-            'discount_percent' => (int) ($config['discount_percent'] ?? 0),
-            'discount_days' => (int) ($config['discount_days'] ?? 0),
-            'discount_text' => (string) ($config['discount_text'] ?? ''),
-            'post_contact_menu_hint' => (string) ($config['post_contact_menu_hint'] ?? 'Выберите действие:'),
-            'catalog_button_text' => (string) ($config['catalog_button_text'] ?? 'Получить каталог'),
-            'catalog_mode' => (string) ($config['catalog_mode'] ?? 'link'),
-            'catalog_pdf_url' => (string) ($config['catalog_pdf_url'] ?? ''),
-            'catalog_link_text' => (string) ($config['catalog_link_text'] ?? 'Каталог PDF:'),
-            'catalog_file_token' => (string) ($config['catalog_file_token'] ?? ''),
-            'catalog_file_caption' => (string) ($config['catalog_file_caption'] ?? 'Каталог во вложении:'),
-            'catalog_text' => (string) ($config['catalog_text'] ?? ''),
-            'channel_url' => (string) ($config['channel_url'] ?? ''),
-            'channel_button_text' => (string) ($config['channel_button_text'] ?? 'Официальный канал'),
-            'showroom_enabled' => !array_key_exists('showroom_enabled', $config) || !empty($config['showroom_enabled']),
-            'menu_enabled' => !array_key_exists('menu_enabled', $config) || !empty($config['menu_enabled']),
-        ]);
+        return self::withMenuButtons(self::normalize([
+            'welcome_text' => 'Здравствуйте!',
+            'start_contact_buttons' => ['Узнать цены', 'Выслать примеры работ'],
+            'format' => 'markdown',
+            'welcome_image_token' => '',
+            'welcome_video_token' => '',
+            'showroom_text' => '',
+            'showroom_image_tokens' => [],
+            'showroom_video_token' => '',
+            'discount_percent' => 0,
+            'discount_days' => 0,
+            'discount_text' => '',
+            'post_contact_menu_hint' => 'Выберите действие:',
+            'showroom_enabled' => true,
+            'menu_enabled' => true,
+        ]));
     }
 
     /**
@@ -226,8 +395,6 @@ final class FunnelContent
         }
         $out['discount_percent'] = max(0, (int) ($out['discount_percent'] ?? 0));
         $out['discount_days'] = max(0, (int) ($out['discount_days'] ?? 0));
-        $mode = (string) ($out['catalog_mode'] ?? 'link');
-        $out['catalog_mode'] = in_array($mode, ['link', 'file'], true) ? $mode : 'link';
         $fmt = (string) ($out['format'] ?? 'markdown');
         $out['format'] = in_array($fmt, ['markdown', 'html'], true) ? $fmt : 'markdown';
         if (array_key_exists('showroom_enabled', $out)) {
@@ -235,6 +402,9 @@ final class FunnelContent
         }
         if (array_key_exists('menu_enabled', $out)) {
             $out['menu_enabled'] = !empty($out['menu_enabled']);
+        }
+        if (isset($out['menu_buttons']) && is_array($out['menu_buttons'])) {
+            $out['menu_buttons'] = self::normalizeMenuButtons($out['menu_buttons']);
         }
         return $out;
     }

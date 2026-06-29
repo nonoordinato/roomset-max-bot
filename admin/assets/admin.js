@@ -97,6 +97,56 @@
         return 'Вставьте этот код в поле «Код документа» в форме ниже.';
     }
 
+    function syncMenuButtonFields(block) {
+        if (!block) {
+            return;
+        }
+        const kind = block.querySelector('.js-menu-btn-kind');
+        const replyMode = block.querySelector('.js-menu-btn-reply-mode');
+        const linkBox = block.querySelector('.js-menu-btn-link');
+        const replyBox = block.querySelector('.js-menu-btn-reply');
+        const replyText = block.querySelector('.js-menu-reply-text');
+        const replyUrl = block.querySelector('.js-menu-reply-url');
+        const replyFile = block.querySelector('.js-menu-reply-file');
+        const isLink = kind && kind.value === 'link';
+        if (linkBox) {
+            linkBox.hidden = !isLink;
+        }
+        if (replyBox) {
+            replyBox.hidden = isLink;
+        }
+        if (!isLink && replyMode) {
+            const mode = replyMode.value;
+            if (replyText) {
+                replyText.hidden = mode !== 'text';
+            }
+            if (replyUrl) {
+                replyUrl.hidden = mode !== 'url';
+            }
+            if (replyFile) {
+                replyFile.hidden = mode !== 'file';
+            }
+        }
+    }
+
+    function initMenuButtonFields() {
+        document.querySelectorAll('.js-menu-btn-block').forEach(function (block) {
+            const kindEl = block.querySelector('.js-menu-btn-kind');
+            const modeEl = block.querySelector('.js-menu-btn-reply-mode');
+            if (kindEl) {
+                kindEl.addEventListener('change', function () {
+                    syncMenuButtonFields(block);
+                });
+            }
+            if (modeEl) {
+                modeEl.addEventListener('change', function () {
+                    syncMenuButtonFields(block);
+                });
+            }
+            syncMenuButtonFields(block);
+        });
+    }
+
     function syncCatalogModeFields() {
         const modeEl = document.getElementById('catalog_mode');
         if (!modeEl) {
@@ -140,6 +190,8 @@
         catalogModeEl.addEventListener('change', syncCatalogModeFields);
         syncCatalogModeFields();
     }
+
+    initMenuButtonFields();
 
     initStepEnabledSwitches();
 

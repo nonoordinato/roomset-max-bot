@@ -587,3 +587,46 @@ function adminSetTestMode(string $base, bool $enabled): void
     require_once dirname(__DIR__) . '/src/TestMode.php';
     TestMode::setEnabled($base, $enabled);
 }
+
+/**
+ * @param list<array{text: string, url: string}> $buttons
+ */
+function adminFormatLinkButtonLines(array $buttons): string
+{
+    $lines = [];
+    foreach ($buttons as $btn) {
+        $text = trim((string) ($btn['text'] ?? ''));
+        $url = trim((string) ($btn['url'] ?? ''));
+        if ($text !== '' && $url !== '') {
+            $lines[] = $text . '|' . $url;
+        }
+    }
+    return implode("\n", $lines);
+}
+
+/**
+ * @return list<array{text: string, url: string}>
+ */
+function adminParseLinkButtonLines(string $raw): array
+{
+    require_once dirname(__DIR__) . '/src/MessageBuilder.php';
+    return MessageBuilder::parseLinkButtonLines($raw);
+}
+
+/**
+ * @param list<array{text: string, notify: string, reply: string}> $buttons
+ */
+function adminFormatActionButtonLines(array $buttons): string
+{
+    require_once dirname(__DIR__) . '/src/MessageBuilder.php';
+    return MessageBuilder::formatActionButtonLines($buttons);
+}
+
+/**
+ * @return list<array{text: string, notify: string, reply: string}>
+ */
+function adminParseActionButtonLines(string $raw): array
+{
+    require_once dirname(__DIR__) . '/src/MessageBuilder.php';
+    return MessageBuilder::parseActionButtonLines($raw);
+}

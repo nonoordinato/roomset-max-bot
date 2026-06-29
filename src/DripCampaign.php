@@ -111,6 +111,22 @@ final class DripCampaign
     }
 
     /**
+     * @return array<string, mixed>|null
+     */
+    public function findStepById(string $stepId): ?array
+    {
+        if ($stepId === '') {
+            return null;
+        }
+        foreach ($this->loadSteps() as $step) {
+            if ((string) ($step['id'] ?? '') === $stepId) {
+                return $step;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Режим тестирования: все шаги цепочки сразу, без enabled / after_days / drip_sent.
      */
     public function sendAllStepsToUser(MaxClient $api, int $userId): void
@@ -133,15 +149,6 @@ final class DripCampaign
         }
     }
 
-    private function log(string $message): void
-    {
-        $log = (string) ($this->config['logfile'] ?? '');
-        if ($log === '') {
-            return;
-        }
-        @file_put_contents($log, date('c') . ' [drip] ' . $message . "\n", FILE_APPEND);
-    }
-
     /**
      * @param array<string, mixed> $step
      */
@@ -154,16 +161,30 @@ final class DripCampaign
         }
         $videoToken = (string) ($step['video_token'] ?? '');
         $fileToken = (string) ($step['file_token'] ?? '');
+        $linkButtons = $step['link_buttons'] ?? [];
+        if (!is_array($linkButtons)) {
+            $linkButtons = [];
+        }
+        $actionButtons = $step['action_buttons'] ?? [];
+        if (!is_array($actionButtons)) {
+            $actionButtons = [];
+        }
+        $stepId = (string) ($step['id'] ?? '');
+        $rows = array_merge(
+            MessageBuilder::linkButtonsToRows($linkButtons),
+            MessageBuilder::actionButtonsToRows($actionButtons, $stepId)
+        );
 
         $bodies = MessageBuilder::buildBodiesWithMedia(
             $text,
             $format,
             array_map('strval', $imageTokens),
             $videoToken,
-            $fileToken
+            $fileToken,
+            $rows
         );
         if ($bodies === [] && $text !== '') {
-            $bodies = [MessageBuilder::text($text, $format)];
+            $bodies = [MessageBuilder::text($text, $format, $rows !== [] ? [MessageBuilder::inlineKeyboard($rows)] : [])];
         }
         foreach ($bodies as $body) {
             if (($body['text'] ?? '') === '' && empty($body['attachments'])) {
@@ -171,5 +192,14 @@ final class DripCampaign
             }
             $api->sendMessageToUser($userId, $body);
         }
+    }
+
+    private function log(string $message): void
+    {
+        $log = (string) ($this->config['logfile'] ?? '');
+        if ($log === '') {
+            return;
+        }
+        @file_put_contents($log, date('c') . ' [drip] ' . $message . "\n", FILE_APPEND);
     }
 }

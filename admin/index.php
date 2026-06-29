@@ -42,6 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
             $imageTokens = $_POST['image_tokens'] ?? [];
             $videoTokens = $_POST['video_token'] ?? [];
             $fileTokens = $_POST['file_token'] ?? [];
+            $linkButtons = $_POST['link_buttons'] ?? [];
+            $actionButtons = $_POST['action_buttons'] ?? [];
             $steps = [];
             if (is_array($ids)) {
                 foreach ($ids as $i => $id) {
@@ -59,6 +61,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
                         'image_tokens' => $imgList,
                         'video_token' => is_array($videoTokens) ? trim((string) ($videoTokens[$i] ?? '')) : '',
                         'file_token' => is_array($fileTokens) ? trim((string) ($fileTokens[$i] ?? '')) : '',
+                        'link_buttons' => adminParseLinkButtonLines(is_array($linkButtons) ? (string) ($linkButtons[$i] ?? '') : ''),
+                        'action_buttons' => adminParseActionButtonLines(is_array($actionButtons) ? (string) ($actionButtons[$i] ?? '') : ''),
                     ];
                 }
             }
@@ -73,6 +77,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
                     'image_tokens' => $newImgList,
                     'video_token' => trim((string) ($_POST['new_video_token'] ?? '')),
                     'file_token' => trim((string) ($_POST['new_file_token'] ?? '')),
+                    'link_buttons' => adminParseLinkButtonLines((string) ($_POST['new_link_buttons'] ?? '')),
+                    'action_buttons' => adminParseActionButtonLines((string) ($_POST['new_action_buttons'] ?? '')),
                 ];
             }
             adminSaveSteps($campaignPath, $steps);
@@ -434,6 +440,14 @@ header('Content-Type: text/html; charset=utf-8');
 
                             <label class="field-label">Код документа</label>
                             <input type="text" name="file_token[]" value="<?= adminH((string) ($step['file_token'] ?? '')) ?>" placeholder="Один код после загрузки файла">
+
+                            <label class="field-label">Кнопки-ссылки (необязательно)</label>
+                            <p class="field-hint">По одной на строку: <code>Подпись|https://ссылка</code> — открывают сайт, канал MAX и т.д.</p>
+                            <textarea name="link_buttons[]" rows="2" placeholder="Официальный канал|https://max.ru/..."><?= adminH(adminFormatLinkButtonLines(is_array($step['link_buttons'] ?? null) ? $step['link_buttons'] : [])) ?></textarea>
+
+                            <label class="field-label">CTA — связаться с менеджером (необязательно)</label>
+                            <p class="field-hint">По одной на строку: <code>Подпись|Метка для менеджеров|Ответ клиенту</code>. Третья часть необязательна. При нажатии клиент получает ответ, в группу уходит уведомление.</p>
+                            <textarea name="action_buttons[]" rows="3" placeholder="Перезвоните мне|Запрос перезвона|Спасибо! Перезвоним в течение часа.&#10;Хочу заказать|Клиент хочет заказать"><?= adminH(adminFormatActionButtonLines(is_array($step['action_buttons'] ?? null) ? $step['action_buttons'] : [])) ?></textarea>
                         </div>
                     </div>
                 </details>
@@ -464,6 +478,14 @@ header('Content-Type: text/html; charset=utf-8');
 
                         <label class="field-label">Код документа</label>
                         <input type="text" name="new_file_token" placeholder="Один код после загрузки файла">
+
+                        <label class="field-label">Кнопки-ссылки (необязательно)</label>
+                        <p class="field-hint">Подпись|https://ссылка</p>
+                        <textarea name="new_link_buttons" rows="2" placeholder="Официальный канал|https://max.ru/..."></textarea>
+
+                        <label class="field-label">CTA — связаться с менеджером (необязательно)</label>
+                        <p class="field-hint">Подпись|Метка для менеджеров|Ответ клиенту</p>
+                        <textarea name="new_action_buttons" rows="3" placeholder="Перезвоните мне|Запрос перезвона"></textarea>
                     </div>
                 </div>
             </details>

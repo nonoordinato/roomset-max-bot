@@ -5,6 +5,7 @@ require_once __DIR__ . '/UserStore.php';
 require_once __DIR__ . '/BitrixClient.php';
 require_once __DIR__ . '/MessageBuilder.php';
 require_once __DIR__ . '/DripCampaign.php';
+require_once __DIR__ . '/FunnelContent.php';
 require_once __DIR__ . '/TestMode.php';
 
 /**
@@ -13,6 +14,7 @@ require_once __DIR__ . '/TestMode.php';
 final class BotHandler
 {
     private const CB_CATALOG = 'catalog';
+    private const MENU_PAYLOAD_PREFIX = 'menu:';
     private MaxClient $api;
     /** @var array<string, mixed> */
     private array $config;
@@ -141,7 +143,7 @@ final class BotHandler
         if ($callbackId === null) {
             return;
         }
-        if ($payload === self::CB_CATALOG) {
+        if ($payload === self::CB_CATALOG || str_starts_with((string) $payload, self::MENU_PAYLOAD_PREFIX)) {
             $uid = (int) (is_array($cb['user'] ?? null) ? ($cb['user']['user_id'] ?? 0) : 0);
             if ($uid === 0) {
                 $uid = $this->userIdFromMessage($u);
@@ -150,11 +152,86 @@ final class BotHandler
                 $this->api->answerCallback($callbackId, 'Не удалось определить пользователя');
                 return;
             }
-            $this->sendCatalogToUser($uid);
-            $this->api->answerCallback($callbackId, 'Каталог отправлен в чат');
+            $buttonId = $payload === self::CB_CATALOG
+                ? 'catalog'
+                : substr((string) $payload, strlen(self::MENU_PAYLOAD_PREFIX));
+            $this->handleMenuButtonReply($uid, $buttonId);
+            $this->api->answerCallback($callbackId, 'Сообщение отправлено');
+            return;
+        }
+        $dripAction = MessageBuilder::parseDripActionPayload((string) $payload);
+        if ($dripAction !== null) {
+            $uid = (int) (is_array($cb['user'] ?? null) ? ($cb['user']['user_id'] ?? 0) : 0);
+            if ($uid === 0) {
+                $uid = $this->userIdFromMessage($u);
+            }
+            if ($uid === 0) {
+                $this->api->answerCallback($callbackId, 'Не удалось определить пользователя');
+                return;
+            }
+            $this->handleDripActionCallback(
+                $uid,
+                $dripAction['step_id'],
+                $dripAction['index'],
+                $callbackId
+            );
             return;
         }
         $this->api->answerCallback($callbackId, 'OK');
+    }
+
+    private function handleDripActionCallback(int $userId, string $stepId, int $buttonIndex, string $callbackId): void
+    {
+        $drip = new DripCampaign($this->projectRoot, $this->userStore, $this->config);
+        $step = $drip->findStepById($stepId);
+        if ($step === null) {
+            $this->api->answerCallback($callbackId, 'Сообщение устарело');
+            return;
+        }
+        $actionButtons = $step['action_buttons'] ?? [];
+        if (!is_array($actionButtons) || !isset($actionButtons[$buttonIndex])) {
+            $this->api->answerCallback($callbackId, 'Кнопка недоступна');
+            return;
+        }
+        /** @var array<string, mixed> $btn */
+        $btn = $actionButtons[$buttonIndex];
+        $buttonText = trim((string) ($btn['text'] ?? ''));
+        $notify = trim((string) ($btn['notify'] ?? ''));
+        if ($notify === '') {
+            $notify = $buttonText !== '' ? $buttonText : 'Запрос от клиента';
+        }
+        $reply = trim((string) ($btn['reply'] ?? ''));
+        if ($reply === '') {
+            $reply = trim((string) ($this->config['drip_action_default_reply'] ?? ''));
+        }
+        if ($reply === '') {
+            $reply = 'Спасибо! Менеджер свяжется с вами в ближайшее время.';
+        }
+
+        $format = (string) ($this->config['format'] ?? 'markdown');
+        $this->api->sendMessageToUser($userId, ['text' => $reply, 'format' => $format]);
+
+        $profile = $this->userStore->load($userId);
+        $cName = is_array($profile) ? trim((string) ($profile['contact_name'] ?? '')) : '';
+        $phone = is_array($profile) ? trim((string) ($profile['contact_phone'] ?? '')) : '';
+        $g = $this->resolveGroupChatId();
+        if ($g !== null) {
+            $profileMd = $this->maxUserProfileMarkdownLink($userId, $cName);
+            $p = $phone !== '' ? $phone : 'не указан';
+            $btnLine = $buttonText !== '' ? "\n**Кнопка:** " . $buttonText : '';
+            $this->safeSendToGroup(
+                $g,
+                '**' . $notify . "**\n**Рассылка:** `" . $this->esc($stepId) . '`' . $btnLine
+                . "\n" . $profileMd . "\n**Тел.:** " . $p
+            );
+        } else {
+            $this->logLine(
+                'CTA рассылки от user_id=' . $userId . ' не отправлен в группу: нет group_chat_id'
+            );
+        }
+
+        $this->logLine('[drip-cta] user_id=' . $userId . ' step=' . $stepId . ' btn=' . $buttonIndex);
+        $this->api->answerCallback($callbackId, 'Принято');
     }
 
     /**
@@ -252,7 +329,7 @@ final class BotHandler
     {
         $format = (string) ($this->config['format'] ?? 'markdown');
         $text = (string) ($this->config['showroom_text'] ?? '');
-        $text = $this->appendDiscountText($text);
+        $text = $this->appendFollowUpText($text);
         $images = $this->config['showroom_image_tokens'] ?? [];
         if (!is_array($images)) {
             $images = [];
@@ -275,27 +352,21 @@ final class BotHandler
             try {
                 $this->api->sendMessageToUser($userId, $body);
             } catch (Throwable $e) {
-                $this->logLine('Шоурум user_id=' . $userId . ': ' . $e->getMessage());
+                $this->logLine('Сообщение после контакта user_id=' . $userId . ': ' . $e->getMessage());
             }
         }
     }
 
-    private function appendDiscountText(string $text): string
+    private function appendFollowUpText(string $text): string
     {
-        $percent = (int) ($this->config['discount_percent'] ?? 3);
-        $days = (int) ($this->config['discount_days'] ?? 7);
-        if ($percent <= 0 || $days <= 0) {
-            return $text;
-        }
         $template = trim((string) ($this->config['discount_text'] ?? ''));
         if ($template === '') {
-            $template = '**Скидка {percent}%** действует {days} дн. с момента отправки контакта.';
+            return $text;
         }
-        $line = str_replace(
-            ['{percent}', '{days}'],
-            [(string) $percent, (string) $days],
-            $template
-        );
+        $line = MessageBuilder::substitutePlaceholders($template, [
+            'percent' => (string) ((int) ($this->config['discount_percent'] ?? 0)),
+            'days' => (string) ((int) ($this->config['discount_days'] ?? 0)),
+        ]);
         return $text === '' ? $line : $text . "\n\n" . $line;
     }
 
@@ -319,46 +390,99 @@ final class BotHandler
     private function postContactMenuRows(): array
     {
         $rows = [];
-        $rows[] = [[
-            'type' => 'callback',
-            'text' => (string) ($this->config['catalog_button_text'] ?? 'Получить каталог'),
-            'payload' => self::CB_CATALOG,
-        ]];
-        $channelUrl = trim((string) ($this->config['channel_url'] ?? ''));
-        if ($channelUrl !== '') {
+        foreach (FunnelContent::resolveMenuButtons($this->config) as $btn) {
+            $label = trim((string) ($btn['label'] ?? ''));
+            if ($label === '') {
+                continue;
+            }
+            $kind = (string) ($btn['kind'] ?? 'link');
+            if ($kind === 'link') {
+                $url = trim((string) ($btn['url'] ?? ''));
+                if ($url === '') {
+                    continue;
+                }
+                $rows[] = [[
+                    'type' => 'link',
+                    'text' => $label,
+                    'url' => $url,
+                ]];
+                continue;
+            }
+            $id = trim((string) ($btn['id'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+            $payload = $id === 'catalog' ? self::CB_CATALOG : self::MENU_PAYLOAD_PREFIX . $id;
             $rows[] = [[
-                'type' => 'link',
-                'text' => (string) ($this->config['channel_button_text'] ?? 'Официальный канал'),
-                'url' => $channelUrl,
+                'type' => 'callback',
+                'text' => $label,
+                'payload' => $payload,
             ]];
         }
         return $rows;
     }
 
-    private function sendCatalogToUser(int $userId): void
+    private function handleMenuButtonReply(int $userId, string $buttonId): void
+    {
+        $button = $this->findMenuButton($buttonId);
+        if ($button === null) {
+            $this->logLine('Кнопка меню не найдена: ' . $buttonId);
+            return;
+        }
+        if (($button['kind'] ?? '') === 'link') {
+            return;
+        }
+        $this->sendMenuButtonReply($userId, $button);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function findMenuButton(string $buttonId): ?array
+    {
+        foreach (FunnelContent::resolveMenuButtons($this->config) as $btn) {
+            if ((string) ($btn['id'] ?? '') === $buttonId) {
+                return $btn;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $button
+     */
+    private function sendMenuButtonReply(int $userId, array $button): void
     {
         $format = (string) ($this->config['format'] ?? 'markdown');
-        $mode = (string) ($this->config['catalog_mode'] ?? 'link');
-        $fileToken = trim((string) ($this->config['catalog_file_token'] ?? ''));
-        if ($mode === 'file' && $fileToken !== '') {
-            $this->api->sendMessageToUser($userId, MessageBuilder::text(
-                (string) ($this->config['catalog_file_caption'] ?? 'Каталог во вложении:'),
-                $format,
-                [['type' => 'file', 'payload' => ['token' => $fileToken]]]
-            ));
+        $mode = (string) ($button['reply_mode'] ?? 'text');
+        if ($mode === 'file') {
+            $fileToken = trim((string) ($button['reply_file_token'] ?? ''));
+            if ($fileToken !== '') {
+                $this->api->sendMessageToUser($userId, MessageBuilder::text(
+                    (string) ($button['reply_file_caption'] ?? ''),
+                    $format,
+                    [['type' => 'file', 'payload' => ['token' => $fileToken]]]
+                ));
+                return;
+            }
+        }
+        if ($mode === 'url') {
+            $url = trim((string) ($button['reply_url'] ?? ''));
+            if ($url !== '') {
+                $caption = (string) ($button['reply_url_caption'] ?? '');
+                $this->api->sendMessageToUser($userId, [
+                    'text' => $caption !== '' ? $caption . "\n" . $url : $url,
+                    'format' => $format,
+                ]);
+                return;
+            }
+        }
+        $text = trim((string) ($button['reply_text'] ?? ''));
+        if ($text !== '') {
+            $this->api->sendMessageToUser($userId, ['text' => $text, 'format' => $format]);
             return;
         }
-        $pdfUrl = trim((string) ($this->config['catalog_pdf_url'] ?? ''));
-        if ($pdfUrl !== '') {
-            $caption = (string) ($this->config['catalog_link_text'] ?? 'Каталог:');
-            $this->api->sendMessageToUser($userId, [
-                'text' => $caption . "\n" . $pdfUrl,
-                'format' => $format,
-            ]);
-            return;
-        }
-        $text = (string) ($this->config['catalog_text'] ?? 'Каталог пока пуст.');
-        $this->api->sendMessageToUser($userId, ['text' => $text, 'format' => $format]);
+        $this->api->sendMessageToUser($userId, ['text' => 'Содержимое кнопки пока не настроено.', 'format' => $format]);
     }
 
     private function createBitrixLeadIfConfigured(int $userId, string $name, string $phone, string $source): void
@@ -427,9 +551,6 @@ final class BotHandler
     private function inlineKeyboardAttachment(): array
     {
         $labels = $this->config['start_contact_buttons'] ?? null;
-        if (!is_array($labels) || $labels === []) {
-            $labels = $this->config['contact_buttons'] ?? null;
-        }
         if (!is_array($labels) || $labels === []) {
             $labels = ['Узнать цены', 'Выслать примеры работ'];
         }
