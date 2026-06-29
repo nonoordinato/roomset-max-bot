@@ -44,6 +44,32 @@ function adminIsAuthed(): bool
     return !empty($_SESSION['max_bot_admin']);
 }
 
+/**
+ * Сообщение при неудачной попытке входа (пустая строка, если попытки не было).
+ */
+function adminLoginError(array $config): string
+{
+    if (adminIsAuthed()) {
+        return '';
+    }
+
+    $secret = (string) ($config['admin_secret'] ?? '');
+    if ($secret === '') {
+        return '';
+    }
+
+    $key = (string) ($_GET['key'] ?? $_POST['key'] ?? '');
+    if ($key !== '') {
+        return 'Неверный ключ доступа.';
+    }
+
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && array_key_exists('password', $_POST)) {
+        return 'Неверный пароль.';
+    }
+
+    return '';
+}
+
 function adminRequireAuth(): void
 {
     if (!adminIsAuthed()) {

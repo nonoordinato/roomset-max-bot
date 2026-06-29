@@ -515,6 +515,10 @@ details.tech pre {
     font-size: 0.9rem;
 }
 
+.login-box .login-error {
+    margin-bottom: 1.25rem;
+}
+
 /* ——— Загрузка файлов ——— */
 .upload-result {
     margin-top: 0.75rem;

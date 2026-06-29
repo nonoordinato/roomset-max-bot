@@ -10,6 +10,7 @@ $campaignPath = $ctx['campaign_path'];
 $funnelPath = $ctx['funnel_path'];
 $message = '';
 $error = '';
+$loginError = adminLoginError($config);
 
 $tab = (string) ($_GET['tab'] ?? $_POST['tab'] ?? 'funnel');
 if (!in_array($tab, ['funnel', 'drip', 'users', 'log', 'data', 'webhook'], true)) {
@@ -144,6 +145,12 @@ header('Content-Type: text/html; charset=utf-8');
     <div class="login-box">
         <h1 class="page-title">Вход</h1>
         <p class="lead">Введите пароль доступа. Его выдаёт администратор сайта.</p>
+        <?php if ($loginError !== ''): ?>
+            <div class="alert alert--err login-error" role="alert">
+                <strong class="alert-title">Не удалось войти</strong>
+                <p class="alert-body"><?= adminH($loginError) ?></p>
+            </div>
+        <?php endif; ?>
         <form method="post">
             <label class="field-label" for="password">Пароль</label>
             <input type="password" id="password" name="password" required autocomplete="current-password">
