@@ -83,10 +83,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
                 ];
             }
             adminSaveSteps($campaignPath, $steps);
+            require_once $base . '/src/MediaHealth.php';
+            MediaHealth::pruneInactive($base, MediaHealth::tokensFromDripSteps($steps));
             $message = 'Изменения сохранены.';
             $tab = 'drip';
         } elseif ($tab === 'funnel' && isset($_POST['action']) && $_POST['action'] === 'save_funnel') {
             adminSaveFunnel($funnelPath, $_POST);
+            require_once $base . '/src/MediaHealth.php';
+            $savedFunnel = adminLoadFunnel($funnelPath, $config);
+            MediaHealth::pruneInactive($base, MediaHealth::tokensFromFunnel($savedFunnel));
             $message = 'Воронка сохранена.';
             $tab = 'funnel';
         } elseif ($tab === 'data' && isset($_POST['action']) && $_POST['action'] === 'save_test_mode') {
@@ -103,9 +108,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
 
 $steps = adminLoadSteps($campaignPath);
 $funnel = adminLoadFunnel($funnelPath, $config);
+require_once $base . '/src/MediaHealth.php';
+$funnelMediaTokens = MediaHealth::tokensFromFunnel($funnel);
+$dripMediaTokens = MediaHealth::tokensFromDripSteps($steps);
+$funnelMediaBrokenCount = count(MediaHealth::brokenAmong($base, $funnelMediaTokens));
+$dripMediaBrokenCount = count(MediaHealth::brokenAmong($base, $dripMediaTokens));
 $users = adminLoadAllUsers($base);
 $userStats = adminUserStats($users);
 $logPath = adminLogFilePath($config, $base);
+require_once $base . '/src/BotLog.php';
 $logLines = max(50, min(2000, (int) ($_GET['lines'] ?? 200)));
 $logTail = adminTailLog($logPath, $logLines);
 $logLineCount = $logTail === '' ? 0 : count(preg_split('/\r\n|\r|\n/', $logTail) ?: []);
@@ -168,8 +179,8 @@ header('Content-Type: text/html; charset=utf-8');
     </header>
 
     <nav class="nav">
-        <?= adminNavTab($tab, 'funnel', 'Воронка') ?>
-        <?= adminNavTab($tab, 'drip', 'Рассылки') ?>
+        <?= adminNavTab($tab, 'funnel', 'Воронка', $funnelMediaBrokenCount) ?>
+        <?= adminNavTab($tab, 'drip', 'Рассылки', $dripMediaBrokenCount) ?>
         <?= adminNavTab($tab, 'webhook', 'Подключение') ?>
         <?= adminNavTab($tab, 'users', 'Клиенты') ?>
         <?= adminNavTab($tab, 'log', 'Журнал') ?>
@@ -288,6 +299,15 @@ header('Content-Type: text/html; charset=utf-8');
         <p class="field-hint log-hint">
             Показаны последние <strong><?= (int) $logLineCount ?></strong> строк из файла (запрошено до <?= (int) $logLines ?>).
             Постраничного листания нет — вся выборка в одной прокручиваемой панели ниже.
+            <?php
+            $logSize = is_file($logPath) ? (int) filesize($logPath) : 0;
+            $logMax = BotLog::maxBytesFromConfig($config);
+            if ($logSize > 0 && $logMax > 0):
+                $logMb = round($logSize / 1024 / 1024, 1);
+                $maxMb = round($logMax / 1024 / 1024, 1);
+                ?>
+                Размер файла: <strong><?= adminH((string) $logMb) ?> МБ</strong> из лимита <?= adminH((string) $maxMb) ?> МБ (<code>log_max_bytes</code> в config) — при превышении старые строки обрезаются автоматически.
+            <?php endif; ?>
         </p>
 
         <div class="log-legend">
@@ -388,6 +408,8 @@ header('Content-Type: text/html; charset=utf-8');
         <h1 class="page-title">Рассылки</h1>
         <p class="lead">Автоматические сообщения в MAX после того, как клиент оставил контакт. Каждое сообщение уходит через заданное число дней — расписание проверяет cron на сервере.</p>
 
+        <?= adminMediaHealthBannerHtml($base, $dripMediaTokens) ?>
+
         <div class="section-label">1. Загрузка вложений в MAX</div>
         <div class="card">
             <ol class="workflow">
@@ -441,12 +463,18 @@ header('Content-Type: text/html; charset=utf-8');
                             <p class="attachments-intro">Вложения необязательны. Код вставляется из блока «Результат загрузки» выше.</p>
                             <label class="field-label">Коды фото</label>
                             <textarea name="image_tokens[]" rows="2" placeholder="По одному коду на строку"><?= adminH(implode("\n", is_array($step['image_tokens'] ?? null) ? $step['image_tokens'] : [])) ?></textarea>
+                            <?php
+                            $stepImgRaw = implode("\n", is_array($step['image_tokens'] ?? null) ? $step['image_tokens'] : []);
+                            echo adminMediaTokensMultilineWarningHtml($base, $stepImgRaw);
+                            ?>
 
                             <label class="field-label">Код видео</label>
                             <input type="text" name="video_token[]" value="<?= adminH((string) ($step['video_token'] ?? '')) ?>" placeholder="Один код после загрузки видео">
+                            <?= adminMediaTokenWarningHtml($base, (string) ($step['video_token'] ?? '')) ?>
 
                             <label class="field-label">Код документа</label>
                             <input type="text" name="file_token[]" value="<?= adminH((string) ($step['file_token'] ?? '')) ?>" placeholder="Один код после загрузки файла">
+                            <?= adminMediaTokenWarningHtml($base, (string) ($step['file_token'] ?? '')) ?>
 
                             <label class="field-label">Кнопки-ссылки (необязательно)</label>
                             <p class="field-hint">По одной на строку: <code>Подпись|https://ссылка</code> — открывают сайт, канал MAX и т.д.</p>

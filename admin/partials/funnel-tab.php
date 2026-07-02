@@ -1,6 +1,7 @@
 <?php
 
 /** @var array<string, mixed> $funnel */
+/** @var string $base */
 
 require_once dirname(__DIR__, 2) . '/src/FunnelContent.php';
 
@@ -18,13 +19,15 @@ while (count($menuButtons) < FunnelContent::MAX_MENU_BUTTONS) {
     $menuButtons[] = FunnelContent::emptyMenuButton(count($menuButtons));
 }
 
+$funnelMediaBanner = adminMediaHealthBannerHtml($base, $funnelMediaTokens);
+
 ?>
 
         <h1 class="page-title">Воронка</h1>
 
         <p class="lead">Задайте начальные параметры воронки.</p>
 
-
+        <?= $funnelMediaBanner ?>
 
         <div class="section-label">Загрузка файлов в MAX</div>
 
@@ -111,12 +114,14 @@ while (count($menuButtons) < FunnelContent::MAX_MENU_BUTTONS) {
                         <label class="field-label" for="welcome_image_token">Код фото</label>
 
                         <input type="text" name="welcome_image_token" id="welcome_image_token" value="<?= adminH((string) ($funnel['welcome_image_token'] ?? '')) ?>">
+                        <?= adminMediaTokenWarningHtml($base, (string) ($funnel['welcome_image_token'] ?? '')) ?>
 
 
 
                         <label class="field-label" for="welcome_video_token">Код видео</label>
 
                         <input type="text" name="welcome_video_token" id="welcome_video_token" value="<?= adminH((string) ($funnel['welcome_video_token'] ?? '')) ?>">
+                        <?= adminMediaTokenWarningHtml($base, (string) ($funnel['welcome_video_token'] ?? '')) ?>
 
                     </div>
 
@@ -147,12 +152,14 @@ while (count($menuButtons) < FunnelContent::MAX_MENU_BUTTONS) {
                     <p class="field-hint">По одному коду на строку.</p>
 
                     <textarea name="showroom_image_tokens" id="showroom_image_tokens" rows="2" placeholder="По одному коду на строку"><?= adminH($followUpImgLines) ?></textarea>
+                    <?= adminMediaTokensMultilineWarningHtml($base, $followUpImgLines) ?>
 
 
 
                     <label class="field-label" for="showroom_video_token">Код видео</label>
 
                     <input type="text" name="showroom_video_token" id="showroom_video_token" value="<?= adminH((string) ($funnel['showroom_video_token'] ?? '')) ?>">
+                    <?= adminMediaTokenWarningHtml($base, (string) ($funnel['showroom_video_token'] ?? '')) ?>
 
 
 
@@ -283,6 +290,7 @@ while (count($menuButtons) < FunnelContent::MAX_MENU_BUTTONS) {
                                     <label class="field-label" for="menu_btn_reply_file_token_<?= (int) $i ?>">Код файла</label>
 
                                     <input type="text" name="menu_btn_reply_file_token[]" id="menu_btn_reply_file_token_<?= (int) $i ?>" value="<?= adminH((string) ($mb['reply_file_token'] ?? '')) ?>">
+                                    <?= adminMediaTokenWarningHtml($base, (string) ($mb['reply_file_token'] ?? '')) ?>
 
                                     <label class="field-label" for="menu_btn_reply_file_caption_<?= (int) $i ?>">Подпись к файлу</label>
 

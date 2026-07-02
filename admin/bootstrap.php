@@ -125,11 +125,14 @@ function adminH(string $s): string
     return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function adminNavTab(string $current, string $tab, string $label): string
+function adminNavTab(string $current, string $tab, string $label, int $warnBadge = 0): string
 {
     $active = $current === $tab ? ' nav-active' : '';
     $q = $tab === 'funnel' ? '?' : ('?tab=' . rawurlencode($tab));
-    return '<a class="nav-link' . $active . '" href="' . adminH($q) . '">' . adminH($label) . '</a>';
+    $badge = $warnBadge > 0
+        ? ' <span class="nav-badge" title="Проблемные коды вложений">' . (int) $warnBadge . '</span>'
+        : '';
+    return '<a class="nav-link' . $active . '" href="' . adminH($q) . '">' . adminH($label) . $badge . '</a>';
 }
 
 /**
@@ -162,6 +165,8 @@ function adminFormatLogHtml(string $text): string
         $class = 'log-line';
         $lower = strtolower($line);
         if (strpos($lower, 'error') !== false || strpos($lower, 'ошибк') !== false) {
+            $class .= ' log-line--error';
+        } elseif (strpos($lower, 'media fallback') !== false) {
             $class .= ' log-line--error';
         } elseif (strpos($line, '[test]') !== false) {
             $class .= ' log-line--event';
@@ -655,4 +660,68 @@ function adminParseActionButtonLines(string $raw): array
 {
     require_once dirname(__DIR__) . '/src/MessageBuilder.php';
     return MessageBuilder::parseActionButtonLines($raw);
+}
+
+/**
+ * @return array{type: string, last_error: string, last_at: int, count: int}|null
+ */
+function adminMediaHealthEntry(string $base, string $token): ?array
+{
+    $token = trim($token);
+    if ($token === '') {
+        return null;
+    }
+    require_once dirname(__DIR__) . '/src/MediaHealth.php';
+    return MediaHealth::entryForToken($base, $token);
+}
+
+function adminMediaTokenWarningHtml(string $base, string $token): string
+{
+    $entry = adminMediaHealthEntry($base, $token);
+    if ($entry === null) {
+        return '';
+    }
+    $type = (string) ($entry['type'] ?? 'file');
+    $typeLabel = match ($type) {
+        'video' => 'видео',
+        'image' => 'фото',
+        'audio' => 'аудио',
+        default => 'файл',
+    };
+    $when = adminFormatTime($entry['last_at'] ?? 0);
+    $count = (int) ($entry['count'] ?? 1);
+    $times = $count === 1 ? '1 раз' : $count . ' раз';
+    $body = 'MAX отклонил этот код (' . $typeLabel . ', ' . $times . ', последний раз ' . $when . '). '
+        . 'Загрузите ' . $typeLabel . ' заново через блок «Загрузка в MAX» и вставьте новый код. '
+        . 'Частая причина — смена бота в config.php.';
+    return '<p class="field-warn media-token-warn" role="status">' . adminH($body) . '</p>';
+}
+
+function adminMediaTokensMultilineWarningHtml(string $base, string $raw): string
+{
+    $html = '';
+    foreach (preg_split('/\r\n|\r|\n/', $raw) ?: [] as $line) {
+        $html .= adminMediaTokenWarningHtml($base, trim($line));
+    }
+    return $html;
+}
+
+/**
+ * @param list<string> $tokens
+ */
+function adminMediaHealthBannerHtml(string $base, array $tokens): string
+{
+    require_once dirname(__DIR__) . '/src/MediaHealth.php';
+    $broken = MediaHealth::brokenAmong($base, $tokens);
+    if ($broken === []) {
+        return '';
+    }
+    $n = count($broken);
+    $word = $n === 1 ? 'код вложения' : ($n < 5 ? 'кода вложений' : 'кодов вложений');
+    $body = $n . ' ' . $word . ' не принимаются MAX — клиенты получают сообщения без фото/видео/файлов. '
+        . 'Перезалейте файлы через «Загрузка в MAX» и обновите коды в полях ниже (отмечены предупреждением).';
+    return '<div class="alert alert--warn media-health-banner" role="status">'
+        . '<strong class="alert-title">Нужно обновить вложения</strong>'
+        . '<p class="alert-body">' . adminH($body) . '</p>'
+        . '</div>';
 }

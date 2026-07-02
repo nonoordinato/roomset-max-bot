@@ -846,8 +846,9 @@ final class BotHandler
         if ($log === '') {
             return;
         }
+        require_once __DIR__ . '/BotLog.php';
         $line = date('c') . ' [bot] ' . $message . "\n";
-        @file_put_contents($log, $line, FILE_APPEND);
+        BotLog::append($log, $line, BotLog::maxBytesFromConfig($this->config));
     }
 
     private function logLine(string $message): void
@@ -856,8 +857,9 @@ final class BotHandler
         if ($log === '') {
             return;
         }
+        require_once __DIR__ . '/BotLog.php';
         $line = date('c') . ' [group] ' . $message . "\n";
-        @file_put_contents($log, $line, FILE_APPEND);
+        BotLog::append($log, $line, BotLog::maxBytesFromConfig($this->config));
     }
 
     /**

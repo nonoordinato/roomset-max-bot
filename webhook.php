@@ -19,6 +19,7 @@ if (!is_readable($configPath)) {
 $config = require $configPath;
 
 require_once $base . '/src/MaxClient.php';
+require_once $base . '/src/BotLog.php';
 require_once $base . '/src/FunnelContent.php';
 require_once $base . '/src/BotHandler.php';
 
@@ -46,13 +47,10 @@ try {
 }
 
 $logfile = (string) ($config['logfile'] ?? '');
+$logMaxBytes = BotLog::maxBytesFromConfig($config);
 if ($logfile !== '') {
-    $dir = dirname($logfile);
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0700, true);
-    }
     $line = date('c') . ' ' . ($update['update_type'] ?? '?') . ' ' . $raw . "\n";
-    @file_put_contents($logfile, $line, FILE_APPEND);
+    BotLog::append($logfile, $line, $logMaxBytes);
 }
 
 http_response_code(200);
@@ -73,6 +71,6 @@ try {
     $handler->handle($update);
 } catch (Throwable $e) {
     if ($logfile !== '') {
-        @file_put_contents($logfile, date('c') . ' ERROR ' . $e->getMessage() . "\n", FILE_APPEND);
+        BotLog::append($logfile, date('c') . ' ERROR ' . $e->getMessage() . "\n", $logMaxBytes);
     }
 }

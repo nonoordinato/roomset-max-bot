@@ -7,16 +7,27 @@ declare(strict_types=1);
  */
 final class MaxClient
 {
+    private const MEDIA_ATTACHMENT_TYPES = ['image', 'video', 'file', 'audio', 'sticker'];
+
     private string $apiBase;
     private string $token;
     private ?string $caBundle;
     private ?string $caRuntimePath;
     private bool $sslVerify;
+    private string $projectRoot;
+    private ?string $logfile = null;
+    private int $logMaxBytes = 0;
 
-    public function __construct(string $apiBase, string $token, ?string $caBundle = null, bool $sslVerify = true)
-    {
+    public function __construct(
+        string $apiBase,
+        string $token,
+        ?string $caBundle = null,
+        bool $sslVerify = true,
+        ?string $projectRoot = null
+    ) {
         $this->apiBase = rtrim($apiBase, '/');
         $this->token = $token;
+        $this->projectRoot = $projectRoot ?? dirname(__DIR__);
         $this->caBundle = ($caBundle !== null && $caBundle !== '') ? $caBundle : null;
         $this->sslVerify = $sslVerify;
         $this->caRuntimePath = ($this->caBundle !== null && $this->sslVerify)
@@ -33,12 +44,18 @@ final class MaxClient
         $ca = trim((string) ($config['api_ca_bundle'] ?? ''));
         $resolvedCa = $ca !== '' ? self::resolveCaBundlePath($ca, $projectRoot) : null;
         $sslVerify = self::sslVerifyFromConfig($config);
-        return new self(
+        require_once __DIR__ . '/BotLog.php';
+        $client = new self(
             (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
             (string) ($config['token'] ?? ''),
             $resolvedCa,
-            $sslVerify
+            $sslVerify,
+            $projectRoot
         );
+        $log = trim((string) ($config['logfile'] ?? ''));
+        $client->logfile = $log !== '' ? $log : null;
+        $client->logMaxBytes = BotLog::maxBytesFromConfig($config);
+        return $client;
     }
 
     /**
@@ -122,12 +139,121 @@ final class MaxClient
 
     public function sendMessageToUser(int $userId, array $messageBody): array
     {
-        return $this->sendMessageWithRetry('/messages', ['user_id' => $userId], $messageBody);
+        return $this->sendMessageResilient('/messages', ['user_id' => $userId], $messageBody);
     }
 
     public function sendMessageToChat(int $chatId, array $messageBody): array
     {
-        return $this->sendMessageWithRetry('/messages', ['chat_id' => $chatId], $messageBody);
+        return $this->sendMessageResilient('/messages', ['chat_id' => $chatId], $messageBody);
+    }
+
+    /**
+     * Убирает image/video/file/audio/sticker, оставляет клавиатуру и прочие вложения.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>|null null — нечего убирать или после очистки нечего отправить
+     */
+    public static function stripMediaAttachments(array $body): ?array
+    {
+        $atts = $body['attachments'] ?? null;
+        if (!is_array($atts) || $atts === []) {
+            return null;
+        }
+        $kept = [];
+        $stripped = 0;
+        foreach ($atts as $a) {
+            if (!is_array($a)) {
+                continue;
+            }
+            $type = (string) ($a['type'] ?? '');
+            if (in_array($type, self::MEDIA_ATTACHMENT_TYPES, true)) {
+                $stripped++;
+                continue;
+            }
+            $kept[] = $a;
+        }
+        if ($stripped === 0) {
+            return null;
+        }
+        $out = $body;
+        if ($kept === []) {
+            unset($out['attachments']);
+        } else {
+            $out['attachments'] = $kept;
+        }
+        $text = trim((string) ($out['text'] ?? ''));
+        if ($text === '' && empty($out['attachments'])) {
+            return null;
+        }
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     * @return list<array{type: string, token: string}>
+     */
+    public static function collectMediaTokens(array $body): array
+    {
+        $atts = $body['attachments'] ?? null;
+        if (!is_array($atts)) {
+            return [];
+        }
+        $out = [];
+        foreach ($atts as $a) {
+            if (!is_array($a)) {
+                continue;
+            }
+            $type = (string) ($a['type'] ?? '');
+            if (!in_array($type, self::MEDIA_ATTACHMENT_TYPES, true)) {
+                continue;
+            }
+            $token = self::extractAttachmentToken($a);
+            if ($token !== '') {
+                $out[] = ['type' => $type, 'token' => $token];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $attachment
+     */
+    private static function extractAttachmentToken(array $attachment): string
+    {
+        $payload = $attachment['payload'] ?? null;
+        if (!is_array($payload)) {
+            return '';
+        }
+        if (isset($payload['token']) && is_string($payload['token'])) {
+            return trim($payload['token']);
+        }
+        return '';
+    }
+
+    /**
+     * @param array<string, mixed> $messageBody
+     * @return array<string, mixed>
+     */
+    private function sendMessageResilient(string $path, array $query, array $messageBody): array
+    {
+        try {
+            return $this->sendMessageWithRetry($path, $query, $messageBody);
+        } catch (RuntimeException $e) {
+            if (!$this->isRecoverableAttachmentError($e->getMessage())) {
+                throw $e;
+            }
+            $failedTokens = self::collectMediaTokens($messageBody);
+            if ($failedTokens !== []) {
+                require_once __DIR__ . '/MediaHealth.php';
+                MediaHealth::record($this->projectRoot, $failedTokens, $e->getMessage());
+            }
+            $fallback = self::stripMediaAttachments($messageBody);
+            if ($fallback === null) {
+                throw $e;
+            }
+            $this->logMediaFallback($e->getMessage());
+            return $this->sendMessageWithRetry($path, $query, $fallback);
+        }
     }
 
     /**
@@ -159,6 +285,34 @@ final class MaxClient
         $lower = strtolower($message);
         return strpos($lower, 'attachment.not.ready') !== false
             || strpos($lower, 'not.processed') !== false;
+    }
+
+    private function isRecoverableAttachmentError(string $message): bool
+    {
+        $lower = strtolower($message);
+        if ($this->isAttachmentNotReady($lower)) {
+            return true;
+        }
+        if (strpos($lower, 'file not found') !== false) {
+            return true;
+        }
+        if (strpos($lower, 'attachment.') !== false) {
+            return true;
+        }
+        if (strpos($lower, 'movie.access') !== false) {
+            return true;
+        }
+        return false;
+    }
+
+    private function logMediaFallback(string $reason): void
+    {
+        if ($this->logfile === null) {
+            return;
+        }
+        require_once __DIR__ . '/BotLog.php';
+        $line = date('c') . ' [bot] media fallback: отправка без вложений (' . $reason . ")\n";
+        BotLog::append($this->logfile, $line, $this->logMaxBytes);
     }
 
     public function answerCallback(string $callbackId, ?string $notification = null, ?array $message = null): array

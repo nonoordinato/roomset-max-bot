@@ -200,6 +200,7 @@ final class DripCampaign
         if ($log === '') {
             return;
         }
-        @file_put_contents($log, date('c') . ' [drip] ' . $message . "\n", FILE_APPEND);
+        require_once __DIR__ . '/BotLog.php';
+        BotLog::append($log, date('c') . ' [drip] ' . $message . "\n", BotLog::maxBytesFromConfig($this->config));
     }
 }

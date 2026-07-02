@@ -98,6 +98,24 @@ body.admin {
     border-bottom-color: var(--ink);
 }
 
+.nav-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.15rem;
+    height: 1.15rem;
+    padding: 0 0.35rem;
+    margin-left: 0.35rem;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    color: #fff;
+    background: #dc2626;
+    border-radius: 999px;
+    vertical-align: middle;
+}
+
 /* ——— Типографика ——— */
 .page-title {
     font-size: 1.5rem;
@@ -318,6 +336,20 @@ textarea {
 .alert--warn .alert-tech {
     border-top-color: rgba(220, 38, 38, 0.25);
     color: #991b1b;
+}
+
+.media-health-banner {
+    margin-bottom: 1.25rem;
+}
+
+.field-warn.media-token-warn {
+    margin: 0.35rem 0 0.85rem;
+    padding: 0.65rem 0.75rem;
+    font-size: 0.85rem;
+    line-height: 1.45;
+    color: #7f1d1d;
+    background: #fef2f2;
+    border-left: 3px solid #dc2626;
 }
 
 /* ——— Статистика ——— */
