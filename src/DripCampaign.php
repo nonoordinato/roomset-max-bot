@@ -42,6 +42,9 @@ final class DripCampaign
             if ($userId === 0 || $contactAt === 0) {
                 continue;
             }
+            if (!empty($user['drip_dialog_blocked'])) {
+                continue;
+            }
             /** @var list<string> $done */
             $done = is_array($user['drip_sent'] ?? null) ? $user['drip_sent'] : [];
 
@@ -63,8 +66,19 @@ final class DripCampaign
                     $this->sendStep($api, $userId, $step, $format);
                     $this->users->markDripSent($userId, $stepId);
                     $sent++;
+                    $this->log('drip sent user=' . $userId . ' step=' . $stepId);
                 } catch (Throwable $e) {
                     $errors++;
+                    if (self::isDialogSuspendedError($e)) {
+                        $alreadyBlocked = !empty($user['drip_dialog_blocked']);
+                        $this->users->markDripDialogBlocked($userId);
+                        if (!$alreadyBlocked) {
+                            $this->log(
+                                'drip blocked user=' . $userId . ' step=' . $stepId . ': dialog.suspended, дальнейшие шаги пропускаются'
+                            );
+                        }
+                        break;
+                    }
                     $this->log('drip error user=' . $userId . ' step=' . $stepId . ': ' . $e->getMessage());
                 }
                 if ($delayMs > 0) {
@@ -192,6 +206,12 @@ final class DripCampaign
             }
             $api->sendMessageToUser($userId, $body);
         }
+    }
+
+    private static function isDialogSuspendedError(Throwable $e): bool
+    {
+        return str_contains($e->getMessage(), 'error.dialog.suspended')
+            || str_contains($e->getMessage(), 'dialog.suspended');
     }
 
     private function log(string $message): void

@@ -93,6 +93,27 @@ final class UserStore
         $this->save($userId, $u);
     }
 
+    public function isDripDialogBlocked(int $userId): bool
+    {
+        $u = $this->load($userId);
+        return $u !== null && !empty($u['drip_dialog_blocked']);
+    }
+
+    public function markDripDialogBlocked(int $userId, string $reason = 'dialog.suspended'): void
+    {
+        $u = $this->load($userId);
+        if ($u === null) {
+            return;
+        }
+        if (!empty($u['drip_dialog_blocked'])) {
+            return;
+        }
+        $u['drip_dialog_blocked'] = true;
+        $u['drip_dialog_blocked_at'] = time();
+        $u['drip_dialog_blocked_reason'] = $reason;
+        $this->save($userId, $u);
+    }
+
     /**
      * @return list<array<string, mixed>>
      */

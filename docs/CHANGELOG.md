@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- Drip/cron: при `error.dialog.suspended` помечаем пользователя `drip_dialog_blocked` и больше не ретраим шаги; в лог — `drip blocked` и `drip sent` при успехе.
 - При ошибке медиа-вложения (битый токен, `movie.access.denied`, `File not found` и т.п.) сообщение повторно уходит **без** фото/видео/файла, но **с текстом и клавиатурой**; в лог пишется `media fallback`.
 - Админка «Воронка» / «Рассылки»: предупреждения у полей с кодами, которые MAX отклонил; счётчик на вкладках; данные в `data/media_health.json`.
 - Ротация `bot.log` по `log_max_bytes` в config (по умолчанию 5 МБ).
