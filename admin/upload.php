@@ -25,12 +25,13 @@ if (!isset($_FILES['file']) || !is_uploaded_file($_FILES['file']['tmp_name'])) {
 }
 
 $tmp = $_FILES['file']['tmp_name'];
+$originalName = (string) ($_FILES['file']['name'] ?? '');
 
 require_once $base . '/src/MaxClient.php';
 
 try {
     $client = MaxClient::fromConfig($config);
-    $token = $client->uploadLocalFile($type, $tmp);
+    $token = $client->uploadLocalFile($type, $tmp, $originalName !== '' ? $originalName : null);
     echo json_encode(['ok' => true, 'token' => $token, 'type' => $type], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
 } catch (Throwable $e) {
     http_response_code(500);

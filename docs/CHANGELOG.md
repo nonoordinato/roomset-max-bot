@@ -16,6 +16,7 @@
 - `FunnelContent`, `data/funnel.example.json`.
 
 ### Changed
+- Загрузка в MAX из админки: передаётся исходное имя файла (`sanitizeUploadFilename`); `BotLog` подключается лениво в `MaxClient`.
 - Админка: при неверном пароле или ключе `?key=` на экране входа показывается ошибка.
 - `config.example.php`: только секреты, API, Битрикс, cron, группа и настройки drip; тексты воронки — в `data/funnel.json`.
 - Воронка: универсальные подписи шагов 2–3, кнопки меню (`menu_buttons`), дополнительный абзац с опциональными `{percent}` / `{days}`.

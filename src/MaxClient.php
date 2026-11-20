@@ -44,7 +44,6 @@ final class MaxClient
         $ca = trim((string) ($config['api_ca_bundle'] ?? ''));
         $resolvedCa = $ca !== '' ? self::resolveCaBundlePath($ca, $projectRoot) : null;
         $sslVerify = self::sslVerifyFromConfig($config);
-        require_once __DIR__ . '/BotLog.php';
         $client = new self(
             (string) ($config['api_base'] ?? 'https://platform-api2.max.ru'),
             (string) ($config['token'] ?? ''),
@@ -54,8 +53,35 @@ final class MaxClient
         );
         $log = trim((string) ($config['logfile'] ?? ''));
         $client->logfile = $log !== '' ? $log : null;
-        $client->logMaxBytes = BotLog::maxBytesFromConfig($config);
+        $client->logMaxBytes = self::logMaxBytesFromConfig($config);
         return $client;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private static function logMaxBytesFromConfig(array $config): int
+    {
+        $botLog = __DIR__ . '/BotLog.php';
+        if (is_readable($botLog)) {
+            require_once $botLog;
+            return BotLog::maxBytesFromConfig($config);
+        }
+        $v = (int) ($config['log_max_bytes'] ?? 5_242_880);
+        if ($v <= 0) {
+            return 0;
+        }
+        return max(262_144, min($v, 52_428_800));
+    }
+
+    private static function appendBotLog(string $path, string $line, int $maxBytes): void
+    {
+        $botLog = __DIR__ . '/BotLog.php';
+        if (!is_readable($botLog)) {
+            return;
+        }
+        require_once $botLog;
+        BotLog::append($path, $line, $maxBytes);
     }
 
     /**
@@ -310,9 +336,8 @@ final class MaxClient
         if ($this->logfile === null) {
             return;
         }
-        require_once __DIR__ . '/BotLog.php';
         $line = date('c') . ' [bot] media fallback: отправка без вложений (' . $reason . ")\n";
-        BotLog::append($this->logfile, $line, $this->logMaxBytes);
+        self::appendBotLog($this->logfile, $line, $this->logMaxBytes);
     }
 
     public function answerCallback(string $callbackId, ?string $notification = null, ?array $message = null): array
@@ -352,8 +377,12 @@ final class MaxClient
      *
      * @return array{token: string|null, image_payload: array<string, mixed>|null}
      */
-    private function uploadBinaryDetailed(string $uploadUrl, string $localPath, ?string $fallbackToken = null): array
-    {
+    private function uploadBinaryDetailed(
+        string $uploadUrl,
+        string $localPath,
+        ?string $fallbackToken = null,
+        ?string $uploadFilename = null
+    ): array {
         if (!is_readable($localPath)) {
             throw new RuntimeException('Файл недоступен для чтения: ' . $localPath);
         }
@@ -368,7 +397,8 @@ final class MaxClient
                 $mime = $detected;
             }
         }
-        $file = new CURLFile($localPath, $mime, basename($localPath));
+        $filename = self::sanitizeUploadFilename($uploadFilename ?? basename($localPath));
+        $file = new CURLFile($localPath, $mime, $filename);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 120,
@@ -468,16 +498,16 @@ final class MaxClient
     /**
      * Код для поля в админке — всегда один token (для фото извлекается из photos в ответе CDN).
      */
-    public function uploadLocalFile(string $type, string $localPath): string
+    public function uploadLocalFile(string $type, string $localPath, ?string $uploadFilename = null): string
     {
-        $result = $this->uploadLocalFileDetailed($type, $localPath);
+        $result = $this->uploadLocalFileDetailed($type, $localPath, $uploadFilename);
         return $result['code'];
     }
 
     /**
      * @return array{code: string, type: string}
      */
-    public function uploadLocalFileDetailed(string $type, string $localPath): array
+    public function uploadLocalFileDetailed(string $type, string $localPath, ?string $uploadFilename = null): array
     {
         $step1 = $this->createUpload($type);
         $url = (string) ($step1['url'] ?? '');
@@ -491,12 +521,23 @@ final class MaxClient
         if ($preToken === null) {
             $preToken = self::extractTokenFromUploadUrl($url);
         }
-        $uploaded = $this->uploadBinaryDetailed($url, $localPath, $preToken);
+        $uploaded = $this->uploadBinaryDetailed($url, $localPath, $preToken, $uploadFilename);
         $token = $uploaded['token'] ?? '';
         if ($token === '') {
             throw new RuntimeException('token не найден в ответе загрузки');
         }
         return ['code' => $token, 'type' => $type];
+    }
+
+    private static function sanitizeUploadFilename(string $name): string
+    {
+        $name = basename(str_replace('\\', '/', $name));
+        $name = preg_replace('/[^\p{L}\p{N}.\-()\s]+/u', '_', $name) ?? '';
+        $name = trim($name, "._ \t\n\r\0\x0B");
+        if ($name === '' || $name === '.' || $name === '..') {
+            return 'document';
+        }
+        return $name;
     }
 
     /**
