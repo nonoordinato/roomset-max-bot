@@ -9,6 +9,9 @@
 - Ротация `bot.log` по `log_max_bytes` в config (по умолчанию 5 МБ).
 
 ### Added
+- Админка: вход по **логину и паролю** (`admin_accounts`), смена пароля, импорт storage → MySQL (`StorageMigration`).
+- UI: группы навигации, шапка с пользователем, редактор воронки per-дилер («Тексты»).
+- Мульти-дилер (фаза 1): MySQL (`Database`, `sql/001_multi_dealer_mysql.sql`), `ProfileStore`, `DealerService`; выбор города, маршрут в группу и Битрикс по дилеру; вкладка «Дилеры» в админке; `docs/MULTI_DEALER.md`.
 - `MediaHealth`, `BotLog` — учёт битых медиа-кодов и ротация журнала.
 - Режим тестирования: флаг `data/test_mode`, переключатель в админке («Служебное»); при включении — шоурум, меню и вся цепочка рассылки сразу при «Начать» и при контакте; cron пропускает drip.
 - `TestMode`, `DripCampaign::sendAllStepsToUser()`.

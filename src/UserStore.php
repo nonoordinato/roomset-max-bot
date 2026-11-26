@@ -145,6 +145,14 @@ final class UserStore
     /**
      * @param array<string, mixed> $data
      */
+    public function write(int $userId, array $data): void
+    {
+        $this->save($userId, $data);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
     private function save(int $userId, array $data): void
     {
         if (!is_dir($this->dir) && !@mkdir($this->dir, 0700, true) && !is_dir($this->dir)) {

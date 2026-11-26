@@ -1,0 +1,389 @@
+/* Переиспользуемые элементы админки: селекты, фильтры, списки, раскрытия */
+
+/* ——— Шеврон disclosure (<details>) ——— */
+body.admin {
+    --ui-disclosure-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='none' stroke='%230a0a0a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M2.25 3.5 5 7 7.75 3.5'/%3E%3C/svg%3E");
+    --ui-disclosure-chevron-down-muted: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='none' stroke='%23737373' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M2.25 3.5 5 7 7.75 3.5'/%3E%3C/svg%3E");
+    --ui-disclosure-header-bg: var(--surface);
+    --ui-disclosure-body-bg: var(--bg);
+}
+
+body.admin details > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    box-sizing: border-box;
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    background: var(--ui-disclosure-header-bg);
+}
+
+body.admin details > summary::-webkit-details-marker {
+    display: none;
+}
+
+body.admin details > summary::marker {
+    content: '';
+    font-size: 0;
+}
+
+body.admin details > summary::before {
+    display: none;
+}
+
+body.admin details > summary::after {
+    content: '';
+    flex-shrink: 0;
+    width: 0.625rem;
+    height: 0.625rem;
+    margin-left: auto;
+    background-image: var(--ui-disclosure-chevron-down);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+    transition: transform 0.15s ease;
+    transform: rotate(0deg);
+    transform-origin: 50% 55%;
+}
+
+body.admin details[open] > summary::after {
+    transform: rotate(180deg);
+}
+
+body.admin details[open] > summary {
+    border-bottom: 1px solid var(--line);
+}
+
+body.admin details.tech > summary::after {
+    background-image: var(--ui-disclosure-chevron-down-muted);
+}
+
+body.admin details.step-card > summary {
+    align-items: flex-start;
+}
+
+body.admin details.step-card > summary::after {
+    margin-top: 0.35rem;
+}
+
+body.admin select.ui-select--compact {
+    min-height: 2.1rem;
+    padding: 0.35rem 1.85rem 0.35rem 0.55rem;
+    font-size: 0.85rem;
+}
+
+/* ——— Select ——— */
+body.admin select {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 2.5rem;
+    padding: 0.55rem 2.25rem 0.55rem 0.75rem;
+    line-height: 1.35;
+    cursor: pointer;
+    background-color: var(--surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%230a0a0a' d='M2 3.5 5 7 8 3.5z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+    background-size: 10px 10px;
+}
+
+body.admin select:focus {
+    border-color: var(--ink);
+    box-shadow: 0 0 0 1px var(--ink);
+}
+
+body.admin select.ui-select--auto,
+.inline-form select {
+    width: auto;
+    min-width: 10rem;
+    max-width: 100%;
+}
+
+/* ——— Панель фильтра ——— */
+.ui-filter-bar {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    margin: 0 0 1.25rem;
+    max-width: 100%;
+}
+
+.ui-filter-bar__label {
+    margin: 0;
+}
+
+.ui-filter-bar__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem 0.75rem;
+    width: 100%;
+    max-width: 24rem;
+}
+
+body.admin .ui-filter-bar__controls select {
+    flex: 1 1 auto;
+    min-width: 10rem;
+    max-width: 100%;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    padding: 0 2.25rem 0 0.75rem;
+    line-height: 2.35rem;
+    box-sizing: border-box;
+}
+
+body.admin .ui-filter-bar .btn {
+    margin: 0;
+    flex: 0 0 auto;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    padding-top: 0;
+    padding-bottom: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+
+.ui-filter-bar--users .ui-filter-bar__controls--wrap {
+    max-width: 36rem;
+    width: auto;
+    flex: 0 1 auto;
+}
+
+body.admin .ui-filter-bar--users select.ui-select--client-scope {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 9.5rem;
+    max-width: 11.5rem;
+}
+
+.ui-filter-bar__dealer-picker {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    min-width: 10rem;
+    max-width: 16rem;
+}
+
+.ui-filter-bar__dealer-picker[hidden] {
+    display: none !important;
+}
+
+.ui-filter-bar__dealer-picker select {
+    width: 100%;
+}
+
+.ui-filter-bar__hint {
+    margin: 0;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* @deprecated — оставлено для старых разметок */
+.ui-filter-bar__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: min(100%, 14rem);
+}
+
+.ui-filter-bar__field .field-label {
+    margin: 0;
+}
+
+/* Совместимость: старый inline-form как фильтр */
+.inline-form:not(.table-actions__form):not(.dealer-code-list__delete) {
+    align-items: flex-end;
+    gap: 0.75rem 1rem;
+}
+
+.inline-form:not(.table-actions__form):not(.dealer-code-list__delete) .field-label {
+    margin: 0;
+    padding-bottom: 0;
+    align-self: flex-end;
+}
+
+/* ——— Список в рамке (чаты, метки, …) ——— */
+.ui-list-panel {
+    margin-top: 0.85rem;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    overflow: hidden;
+}
+
+.ui-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.ui-list__head,
+.ui-list__row {
+    display: grid;
+    gap: 0.65rem 1.25rem;
+    align-items: center;
+    padding: 0.6rem clamp(0.75rem, 1.5vw, 1rem);
+}
+
+.ui-list--3col .ui-list__head,
+.ui-list--3col .ui-list__row {
+    grid-template-columns: minmax(0, 1fr) minmax(6.5rem, auto) auto;
+}
+
+.ui-list--2col .ui-list__head,
+.ui-list--2col .ui-list__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ui-list__head {
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+}
+
+.ui-list__head span:last-child {
+    text-align: right;
+}
+
+.ui-list__row {
+    border-bottom: 1px solid var(--line);
+    transition: background 0.12s ease;
+}
+
+.ui-list__row:last-child {
+    border-bottom: none;
+}
+
+.ui-list__row:hover {
+    background: rgba(10, 10, 10, 0.03);
+}
+
+.ui-list__title {
+    font-size: 0.92rem;
+    font-weight: 500;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.ui-list__text {
+    font-size: 0.92rem;
+    word-break: break-word;
+}
+
+.ui-list__action {
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.ui-list__action .btn {
+    margin: 0;
+}
+
+.ui-code {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: var(--ink);
+    padding: 0.2rem 0.45rem;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    white-space: nowrap;
+    justify-self: start;
+}
+
+@media (max-width: 640px) {
+    .ui-list--3col .ui-list__head {
+        display: none;
+    }
+
+    .ui-list--3col .ui-list__row {
+        grid-template-columns: 1fr auto;
+        grid-template-rows: auto auto;
+    }
+
+    .ui-list--3col .ui-list__title {
+        grid-column: 1 / -1;
+    }
+
+    .ui-list--3col .ui-code {
+        grid-column: 1;
+    }
+
+    .ui-list--3col .ui-list__action {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        align-self: center;
+    }
+}
+
+/* ——— Хлебные крошки ——— */
+.ui-breadcrumbs {
+    margin: 0.35rem 0 1rem;
+}
+
+.ui-breadcrumbs__list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--muted);
+}
+
+.ui-breadcrumbs__item {
+    display: inline-flex;
+    align-items: baseline;
+    max-width: 100%;
+}
+
+.ui-breadcrumbs__item + .ui-breadcrumbs__item::before {
+    content: '/';
+    display: inline-block;
+    margin: 0 0.5rem;
+    color: var(--muted);
+    opacity: 0.45;
+    font-weight: 400;
+    line-height: 1;
+    transform: translateY(-0.02em);
+    pointer-events: none;
+    user-select: none;
+}
+
+.ui-breadcrumbs__link {
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.15s ease;
+}
+
+.ui-breadcrumbs__link:hover {
+    border-bottom-color: var(--ink);
+}
+
+.ui-breadcrumbs__item--current span {
+    color: var(--muted);
+}

@@ -8,13 +8,46 @@ $config = $ctx['config'];
 $base = $ctx['base'];
 $campaignPath = $ctx['campaign_path'];
 $funnelPath = $ctx['funnel_path'];
+/** @var PDO|null $pdo */
+$pdo = $ctx['pdo'] ?? null;
 $message = '';
 $error = '';
 $loginError = adminLoginError($config);
+$adminUser = adminCurrentUser();
 
 $tab = (string) ($_GET['tab'] ?? $_POST['tab'] ?? 'funnel');
-if (!in_array($tab, ['funnel', 'drip', 'users', 'log', 'data', 'webhook'], true)) {
+if (!in_array($tab, ['funnel', 'drip', 'users', 'analytics', 'log', 'data', 'webhook', 'dealers', 'settings'], true)) {
     $tab = 'funnel';
+}
+
+require_once $base . '/src/Database.php';
+require_once $base . '/src/DealerService.php';
+require_once $base . '/src/AdminAuth.php';
+$dealerService = DealerService::fromConfig($config);
+$dbConfigured = Database::isConfigured($config);
+$dbSchemaReady = $dealerService->isActive();
+$dealerFilter = max(0, (int) ($_GET['dealer_id'] ?? 0));
+$clientScope = adminClientScopeFromRequest($_GET);
+
+if (adminIsAuthed() && !adminCanAccessTab($tab)) {
+    $tab = 'funnel';
+}
+
+if (adminIsAuthed() && adminCanAccessTab('dealers')
+    && ($_GET['action'] ?? '') === 'suggest_dealer_login') {
+    adminRequireAuth();
+    header('Content-Type: application/json; charset=utf-8');
+    if ($pdo === null || !AdminAuth::tableReady($pdo)) {
+        echo json_encode(['login' => ''], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $name = (string) ($_GET['name'] ?? '');
+    $except = (int) ($_GET['account_id'] ?? 0);
+    echo json_encode(
+        ['login' => AdminAuth::suggestDealerLogin($pdo, $name, $except)],
+        JSON_UNESCAPED_UNICODE
+    );
+    exit;
 }
 
 $webhookSuggested = '';
@@ -33,56 +66,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
             );
             $r = WebhookSetup::register($config, $webhookUrl);
             $webhookResultJson = json_encode($r, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            adminBotHeaderStatusClearCache();
             $message = 'Бот успешно подключён к серверу.';
             $tab = 'webhook';
+        } elseif (isset($_POST['action']) && $_POST['action'] === 'save_bot_connection') {
+            adminSaveBotConnectionSettings($base, $config, $_POST);
+            require_once $base . '/src/ProjectConfig.php';
+            $config = ProjectConfig::load($base);
+            adminFlashSet('ok', 'Настройки подключения сохранены. При смене секрета или URL зарегистрируйте вебхук ещё раз.');
+            adminRedirect('index.php?tab=webhook');
         } elseif ($tab === 'drip' && isset($_POST['action']) && $_POST['action'] === 'save_all') {
-            $ids = $_POST['step_id'] ?? [];
-            $days = $_POST['after_days'] ?? [];
-            $texts = $_POST['text'] ?? [];
-            $enabled = $_POST['enabled'] ?? [];
-            $imageTokens = $_POST['image_tokens'] ?? [];
-            $videoTokens = $_POST['video_token'] ?? [];
-            $fileTokens = $_POST['file_token'] ?? [];
-            $linkButtons = $_POST['link_buttons'] ?? [];
-            $actionButtons = $_POST['action_buttons'] ?? [];
-            $steps = [];
-            if (is_array($ids)) {
-                foreach ($ids as $i => $id) {
-                    $stepId = trim((string) $id);
-                    if ($stepId === '') {
-                        continue;
-                    }
-                    $imgRaw = is_array($imageTokens) ? (string) ($imageTokens[$i] ?? '') : '';
-                    $imgList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $imgRaw) ?: [])));
-                    $steps[] = [
-                        'id' => $stepId,
-                        'after_days' => max(0, (int) ($days[$i] ?? 0)),
-                        'enabled' => isset($enabled[$i]),
-                        'text' => is_array($texts) ? (string) ($texts[$i] ?? '') : '',
-                        'image_tokens' => $imgList,
-                        'video_token' => is_array($videoTokens) ? trim((string) ($videoTokens[$i] ?? '')) : '',
-                        'file_token' => is_array($fileTokens) ? trim((string) ($fileTokens[$i] ?? '')) : '',
-                        'link_buttons' => adminParseLinkButtonLines(is_array($linkButtons) ? (string) ($linkButtons[$i] ?? '') : ''),
-                        'action_buttons' => adminParseActionButtonLines(is_array($actionButtons) ? (string) ($actionButtons[$i] ?? '') : ''),
-                    ];
-                }
-            }
-            if (isset($_POST['new_step_id']) && trim((string) $_POST['new_step_id']) !== '') {
-                $newImgRaw = (string) ($_POST['new_image_tokens'] ?? '');
-                $newImgList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $newImgRaw) ?: [])));
-                $steps[] = [
-                    'id' => trim((string) $_POST['new_step_id']),
-                    'after_days' => max(0, (int) ($_POST['new_after_days'] ?? 2)),
-                    'enabled' => !empty($_POST['new_enabled']),
-                    'text' => (string) ($_POST['new_text'] ?? ''),
-                    'image_tokens' => $newImgList,
-                    'video_token' => trim((string) ($_POST['new_video_token'] ?? '')),
-                    'file_token' => trim((string) ($_POST['new_file_token'] ?? '')),
-                    'link_buttons' => adminParseLinkButtonLines((string) ($_POST['new_link_buttons'] ?? '')),
-                    'action_buttons' => adminParseActionButtonLines((string) ($_POST['new_action_buttons'] ?? '')),
-                ];
-            }
-            adminSaveSteps($campaignPath, $steps);
+            $steps = adminDripStepsFromPost($_POST);
+            adminSaveDripSteps($base, $pdo, 0, $steps, $campaignPath);
             require_once $base . '/src/MediaHealth.php';
             MediaHealth::pruneInactive($base, MediaHealth::tokensFromDripSteps($steps));
             $message = 'Изменения сохранены.';
@@ -100,34 +95,223 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
                 ? 'Режим тестирования включён.'
                 : 'Режим тестирования выключен.';
             $tab = 'data';
+        } elseif ($tab === 'data' && isset($_POST['action']) && $_POST['action'] === 'install_db_schema') {
+            $wPdo = Database::connect($config);
+            if ($wPdo === null) {
+                throw new RuntimeException('Настройте database в config.php');
+            }
+            Database::installSchema($wPdo, $base);
+            $message = 'Схема MySQL установлена (таблицы dealers, bot_users, admin_accounts, …).';
+            $tab = 'data';
+        } elseif ($tab === 'data' && isset($_POST['action']) && $_POST['action'] === 'migrate_storage') {
+            require_once $base . '/src/StorageMigration.php';
+            $wPdo = Database::connect($config);
+            if ($wPdo === null) {
+                throw new RuntimeException('Настройте database в config.php');
+            }
+            if (!Database::schemaReady($wPdo)) {
+                throw new RuntimeException('Сначала установите схему БД.');
+            }
+            $r = StorageMigration::run($base, $config, $wPdo);
+            $message = 'Импорт: ' . $r['users'] . ' клиентов, ' . $r['codes'] . ' кодов deeplink. '
+                . 'Дилер по умолчанию #' . $r['default_dealer_id'] . '. Вход: логин из config (admin_login).';
+            $tab = 'data';
+        } elseif ($tab === 'settings' && isset($_POST['action']) && $_POST['action'] === 'save_account') {
+            $wPdo = Database::connect($config);
+            if ($wPdo === null || $adminUser === null || !AdminAuth::tableReady($wPdo)) {
+                throw new RuntimeException('Нет подключения к учётным записям.');
+            }
+            $newLogin = (string) ($_POST['login'] ?? '');
+            $currentPassword = (string) ($_POST['current_password'] ?? '');
+            $p1 = trim((string) ($_POST['new_password'] ?? ''));
+            $p2 = trim((string) ($_POST['new_password_confirm'] ?? ''));
+            if ($p1 !== '' && $p1 !== $p2) {
+                throw new InvalidArgumentException('Новые пароли не совпадают.');
+            }
+            $newPassword = $p1 !== '' ? $p1 : null;
+            AdminAuth::updateOwnAccount($wPdo, $adminUser['id'], $currentPassword, $newLogin, $newPassword);
+            $adminUser = AdminAuth::current();
+            $message = 'Настройки сохранены.';
+            $tab = 'settings';
+        } elseif ($tab === 'dealers' && isset($_POST['action']) && $_POST['action'] === 'save_dealer') {
+            $id = isset($_POST['dealer_id']) && (int) $_POST['dealer_id'] > 0 ? (int) $_POST['dealer_id'] : null;
+            $savedId = $dealerService->saveDealer($id, $_POST);
+            $wPdo = Database::connect($config);
+            if ($wPdo !== null && AdminAuth::tableReady($wPdo)) {
+                $adminLogin = (string) ($_POST['dealer_admin_login'] ?? '');
+                $adminPassRaw = (string) ($_POST['dealer_admin_password'] ?? '');
+                $adminPass = trim($adminPassRaw) !== '' ? trim($adminPassRaw) : null;
+                AdminAuth::upsertDealerAccount($wPdo, $savedId, $adminLogin, $adminPass);
+            }
+            adminFlashSet('ok', $id === null ? 'Дилер добавлен.' : 'Дилер сохранён.');
+            $panel = (string) ($_POST['dealer_panel'] ?? 'main');
+            $panel = $panel === 'tags' ? 'tags' : 'main';
+            adminRedirect('index.php?tab=dealers&edit_dealer=' . $savedId . '&dealer_panel=' . $panel);
+        } elseif ($tab === 'dealers' && isset($_POST['action']) && $_POST['action'] === 'delete_dealer') {
+            $dealerService->deleteDealer((int) ($_POST['dealer_id'] ?? 0));
+            adminFlashSet('ok', 'Дилер удалён.');
+            adminRedirect('index.php?tab=dealers');
+        } elseif ($tab === 'dealers' && isset($_POST['action']) && $_POST['action'] === 'save_deeplink') {
+            $dealerId = (int) ($_POST['deeplink_dealer_id'] ?? 0);
+            $outlet = (int) ($_POST['outlet_id'] ?? 0);
+            $dealerService->saveDeeplinkCode(
+                (string) ($_POST['code'] ?? ''),
+                $dealerId,
+                $outlet > 0 ? $outlet : null
+            );
+            adminFlashSet('ok', 'Метка сохранена.');
+            adminRedirect('index.php?tab=dealers&edit_dealer=' . max(1, $dealerId) . '&dealer_panel=tags');
+        } elseif ($tab === 'dealers' && isset($_POST['action']) && $_POST['action'] === 'delete_deeplink') {
+            $dealerId = (int) ($_POST['deeplink_dealer_id'] ?? 0);
+            $dealerService->deleteDeeplinkCode((string) ($_POST['code'] ?? ''));
+            adminFlashSet('ok', 'Метка удалена.');
+            adminRedirect('index.php?tab=dealers&edit_dealer=' . max(1, $dealerId) . '&dealer_panel=tags');
+        } elseif ($tab === 'dealers' && isset($_POST['action']) && $_POST['action'] === 'save_dealer_funnel') {
+            $did = (int) ($_POST['dealer_texts_id'] ?? $_POST['dealer_funnel_id'] ?? 0);
+            if ($did <= 0) {
+                throw new InvalidArgumentException('Не указан дилер');
+            }
+            $dealerService->updateSettingsJson($did, adminDealerFunnelFromPost($_POST));
+            adminFlashSet('ok', 'Воронка дилера сохранена.');
+            adminRedirect('index.php?tab=dealers&dealer_texts=' . $did . '&texts_panel=funnel');
+        } elseif ($tab === 'dealers' && isset($_POST['action']) && $_POST['action'] === 'save_dealer_drip') {
+            $did = (int) ($_POST['dealer_texts_id'] ?? 0);
+            if ($did <= 0) {
+                throw new InvalidArgumentException('Не указан дилер');
+            }
+            $steps = adminDripStepsFromPost($_POST);
+            adminSaveDripSteps($base, $pdo, $did, $steps, $campaignPath);
+            require_once $base . '/src/MediaHealth.php';
+            MediaHealth::pruneInactive($base, MediaHealth::tokensFromDripSteps($steps));
+            adminFlashSet('ok', 'Рассылки дилера сохранены.');
+            adminRedirect('index.php?tab=dealers&dealer_texts=' . $did . '&texts_panel=drip');
         }
     } catch (Throwable $e) {
+        $postTab = (string) ($_POST['tab'] ?? $tab);
+        $postAction = (string) ($_POST['action'] ?? '');
+        if ($postTab === 'dealers' && $postAction === 'save_dealer') {
+            adminFlashSet('error', $e->getMessage());
+            $did = (int) ($_POST['dealer_id'] ?? 0);
+            $panel = (string) ($_POST['dealer_panel'] ?? 'main');
+            $panelQ = $panel === 'tags' ? '&dealer_panel=tags' : '&dealer_panel=main';
+            adminRedirect(
+                $did > 0
+                    ? 'index.php?tab=dealers&edit_dealer=' . $did . $panelQ
+                    : 'index.php?tab=dealers&dealer_new=1'
+            );
+        }
+        if ($postTab === 'dealers' && $postAction === 'save_deeplink') {
+            adminFlashSet('error', $e->getMessage());
+            $dealerId = (int) ($_POST['deeplink_dealer_id'] ?? 0);
+            adminRedirect('index.php?tab=dealers&edit_dealer=' . max(1, $dealerId) . '&dealer_panel=tags');
+        }
+        if ($postTab === 'webhook' && $postAction === 'save_bot_connection') {
+            adminFlashSet('error', $e->getMessage());
+            adminRedirect('index.php?tab=webhook');
+        }
+        if ($postTab === 'dealers' && ($postAction === 'save_dealer_funnel' || $postAction === 'save_dealer_drip')) {
+            adminFlashSet('error', $e->getMessage());
+            $did = (int) ($_POST['dealer_texts_id'] ?? $_POST['dealer_funnel_id'] ?? 0);
+            $panel = $postAction === 'save_dealer_drip' ? 'drip' : 'funnel';
+            adminRedirect(
+                $did > 0
+                    ? 'index.php?tab=dealers&dealer_texts=' . $did . '&texts_panel=' . $panel
+                    : 'index.php?tab=dealers'
+            );
+        }
         $error = $e->getMessage();
     }
 }
 
-$steps = adminLoadSteps($campaignPath);
+if ($pdo !== null && $dbSchemaReady) {
+    Database::ensureDripCampaignsSchema($pdo, $base);
+}
+$steps = adminLoadDripSteps($base, $pdo, 0);
 $funnel = adminLoadFunnel($funnelPath, $config);
 require_once $base . '/src/MediaHealth.php';
 $funnelMediaTokens = MediaHealth::tokensFromFunnel($funnel);
 $dripMediaTokens = MediaHealth::tokensFromDripSteps($steps);
 $funnelMediaBrokenCount = count(MediaHealth::brokenAmong($base, $funnelMediaTokens));
 $dripMediaBrokenCount = count(MediaHealth::brokenAmong($base, $dripMediaTokens));
-$users = adminLoadAllUsers($base);
+$usersLoadDealer = ($dealerFilter > 0 && ($clientScope === '' || $clientScope === 'dealer'))
+    ? $dealerFilter
+    : null;
+$users = adminLoadAllUsers($base, $config, $usersLoadDealer);
+$users = adminFilterUsersByClientScope($users, $clientScope, $dealerFilter);
+$userLogErrorCounts = adminUserErrorCountsFromLog(adminLogFilePath($config, $base));
+$users = adminMergeUserLogErrorCounts($users, $userLogErrorCounts);
 $userStats = adminUserStats($users);
+$usersPerPage = adminUsersPerPageFromRequest($_GET);
+$usersPageNum = max(1, (int) ($_GET['page'] ?? 1));
+$usersPage = adminPaginateList($users, $usersPageNum, $usersPerPage);
+$allDealers = $dealerService->isActive() ? $dealerService->listAllDealers() : [];
+$dripStepsByDealer = adminBuildDripStepsByDealerMap($base, $pdo, $allDealers);
+$dealerTagCounts = $dealerService->isActive() ? $dealerService->deeplinkCountsByDealerId() : [];
+$editDealerId = max(0, (int) ($_GET['edit_dealer'] ?? 0));
+$dealerNew = isset($_GET['dealer_new']);
+$editDealer = $editDealerId > 0 ? $dealerService->findById($editDealerId) : null;
+$dealerFormMode = $dealerNew || $editDealerId > 0;
+$dealerPanel = (string) ($_GET['dealer_panel'] ?? 'main');
+if (!in_array($dealerPanel, ['main', 'tags'], true)) {
+    $dealerPanel = 'main';
+}
+if ($editDealer === null) {
+    $dealerPanel = 'main';
+}
+$dealerAdminAccount = null;
+if ($editDealer !== null && $pdo !== null && AdminAuth::tableReady($pdo)) {
+    $dealerAdminAccount = AdminAuth::findDealerAccount($pdo, (int) ($editDealer['id'] ?? 0));
+}
+$dealerDeeplinkCodes = ($editDealer !== null && $dealerService->isActive())
+    ? $dealerService->listDeeplinkCodesForDealer((int) ($editDealer['id'] ?? 0))
+    : [];
+$dealerTextsId = max(0, (int) ($_GET['dealer_texts'] ?? $_GET['dealer_funnel'] ?? 0));
+$dealerTextsDealer = $dealerTextsId > 0 ? $dealerService->findById($dealerTextsId) : null;
+$dealerTextsPanel = (string) ($_GET['texts_panel'] ?? 'funnel');
+if (!in_array($dealerTextsPanel, ['funnel', 'drip'], true)) {
+    $dealerTextsPanel = 'funnel';
+}
+$dealerFunnelForm = null;
+$dealerDripSteps = [];
+$dealerDripHasOverride = false;
+if ($dealerTextsDealer !== null) {
+    $dealerFunnelForm = adminLoadDealerFunnelForEdit($dealerTextsDealer, $funnelPath, $config);
+    $dealerDripSteps = adminLoadDripSteps($base, $pdo, $dealerTextsId);
+    if ($pdo !== null) {
+        require_once $base . '/src/DripCampaignRepository.php';
+        $dealerDripHasOverride = DripCampaignRepository::hasDealerOverride($pdo, $dealerTextsId);
+    }
+}
 $logPath = adminLogFilePath($config, $base);
 require_once $base . '/src/BotLog.php';
 $logLines = max(50, min(2000, (int) ($_GET['lines'] ?? 200)));
 $logTail = adminTailLog($logPath, $logLines);
 $logLineCount = $logTail === '' ? 0 : count(preg_split('/\r\n|\r|\n/', $logTail) ?: []);
 $groupChatId = adminReadDataFile($base, 'group_chat_id');
-$sourceFiles = adminListUserStartSourceFiles($base);
+$attributionStats = adminAttributionStats($users);
 $testModeEnabled = adminIsAuthed() && adminIsTestMode($base);
+$adminFlash = adminFlashTake();
+
+if (
+    adminIsAuthed()
+    && $tab === 'dealers'
+    && $editDealerId > 0
+    && $editDealer === null
+    && $dealerTextsId <= 0
+) {
+    adminFlashSet('error', 'Дилер не найден.');
+    adminRedirect('index.php?tab=dealers');
+}
 
 if (adminIsAuthed()) {
     require_once $base . '/src/WebhookSetup.php';
     $webhookSuggested = WebhookSetup::suggestedWebhookUrl();
     $webhookResolved = WebhookSetup::resolveWebhookUrl($config, null);
+    $botOperational = adminBotOperationalState($config, $base);
+    $botHeaderStatus = $botOperational['header'];
+} else {
+    $botOperational = null;
+    $botHeaderStatus = null;
 }
 
 header('Content-Type: text/html; charset=utf-8');
@@ -137,147 +321,56 @@ header('Content-Type: text/html; charset=utf-8');
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Панель бота MAX</title>
+    <title>Панель управления ботом MAX</title>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/admin.css">
+    <link rel="stylesheet" href="assets/admin-dashboard.css">
+    <link rel="stylesheet" href="assets/admin-ui.css">
 </head>
-<body class="admin">
-<div class="shell">
-
+<body class="admin<?= adminIsAuthed() ? ' admin--dashboard' : '' ?>">
 <?php if (!adminIsAuthed()): ?>
 
-    <header class="top">
-        <div>
-            <div class="brand">Room Set</div>
-            <div class="brand-sub">Панель бота</div>
-        </div>
-    </header>
-
-    <div class="login-box">
-        <h1 class="page-title">Вход</h1>
-        <p class="lead">Введите пароль доступа. Его выдаёт администратор сайта.</p>
-        <?php if ($loginError !== ''): ?>
-            <div class="alert alert--err login-error" role="alert">
-                <strong class="alert-title">Не удалось войти</strong>
-                <p class="alert-body"><?= adminH($loginError) ?></p>
-            </div>
-        <?php endif; ?>
-        <form method="post">
-            <label class="field-label" for="password">Пароль</label>
-            <input type="password" id="password" name="password" required autocomplete="current-password">
-            <button type="submit" class="btn">Войти</button>
-        </form>
-    </div>
+<div class="shell shell--auth">
+    <?php require __DIR__ . '/partials/login.php'; ?>
+</div>
 
 <?php else: ?>
 
-    <header class="top">
-        <div>
-            <div class="brand">Room Set</div>
-            <div class="brand-sub">Панель бота</div>
-        </div>
-    </header>
-
-    <nav class="nav">
-        <?= adminNavTab($tab, 'funnel', 'Воронка', $funnelMediaBrokenCount) ?>
-        <?= adminNavTab($tab, 'drip', 'Рассылки', $dripMediaBrokenCount) ?>
-        <?= adminNavTab($tab, 'webhook', 'Подключение') ?>
-        <?= adminNavTab($tab, 'users', 'Клиенты') ?>
-        <?= adminNavTab($tab, 'log', 'Журнал') ?>
-        <?= adminNavTab($tab, 'data', 'Служебное') ?>
-    </nav>
-
-    <?php if ($testModeEnabled): ?>
-        <div class="alert alert--warn test-mode-banner">
-            <strong class="alert-title">Режим тестирования включён</strong>
-            <p class="alert-body">При «Начать» и при контакте клиент сразу получает шоурум, меню и всю цепочку рассылки — без учёта выключенных шагов и задержек по дням. Cron рассылку не отправляет. Выключите в разделе «Служебное» перед продакшеном.</p>
-        </div>
-    <?php endif; ?>
-
-    <?php if ($message !== ''): ?><div class="alert alert--ok"><?= adminH($message) ?></div><?php endif; ?>
-    <?php if ($error !== ''): ?><?= adminRenderError($error) ?><?php endif; ?>
+<div class="app-layout">
+    <?php require __DIR__ . '/partials/layout-sidebar.php'; ?>
+    <main class="main-panel">
+        <?php require __DIR__ . '/partials/layout-main-top.php'; ?>
+        <div class="main-panel-inner">
+        <?php require __DIR__ . '/partials/layout-alerts.php'; ?>
 
     <?php if ($tab === 'webhook'): ?>
 
-        <h1 class="page-title">Подключение бота</h1>
-        <p class="lead">Связывает бота в MAX с этим сайтом. Обычно нажимают один раз при установке или после смены адреса сайта.</p>
+        <?php require __DIR__ . '/partials/webhook-tab.php'; ?>
 
-        <div class="section-label">Связь с платформой MAX</div>
-        <div class="card">
-            <p class="field-hint">Проверьте, что сервер может обращаться к API MAX. При ошибках SSL на хостинге разработчик настраивает файл сертификатов в config.php.</p>
-            <button type="button" class="btn btn--ghost" id="apiCheckBtn">Проверить связь с MAX</button>
-            <div id="apiCheckResult" class="api-check-result" hidden></div>
-        </div>
+    <?php elseif ($tab === 'analytics'): ?>
 
-        <div class="section-label">Регистрация вебхука</div>
-
-        <?php
-        $secretErr = WebhookSetup::validateWebhookSecret($config);
-        if ($secretErr !== null): ?>
-            <div class="alert alert--err">Настройка не завершена. Обратитесь к разработчику: не задан защитный ключ сервера.</div>
-        <?php endif; ?>
-
-        <form method="post" class="card">
-            <input type="hidden" name="tab" value="webhook">
-            <input type="hidden" name="action" value="register_webhook">
-            <label class="field-label" for="webhook_url">Адрес приёма сообщений</label>
-            <input type="url" id="webhook_url" name="webhook_url" value="<?= adminH(trim((string) ($_POST['webhook_url'] ?? $webhookResolved))) ?>" required>
-            <?php if ($webhookSuggested !== '' && $webhookSuggested !== $webhookResolved): ?>
-                <p class="field-hint">Рекомендуемый адрес: <?= adminH($webhookSuggested) ?></p>
-            <?php endif; ?>
-            <button type="submit" class="btn">Подключить бота</button>
-        </form>
-
-        <?php if ($webhookResultJson !== ''): ?>
-            <details class="tech" open>
-                <summary>Ответ платформы MAX (для разработчика)</summary>
-                <pre><?= adminH($webhookResultJson) ?></pre>
-            </details>
-        <?php endif; ?>
+        <?php require __DIR__ . '/partials/analytics-tab.php'; ?>
 
     <?php elseif ($tab === 'users'): ?>
 
-        <h1 class="page-title">Клиенты</h1>
-        <p class="lead">Кто открыл бота, оставил контакт и какие сообщения из цепочки уже получил.</p>
+        <?php require __DIR__ . '/partials/users-tab.php'; ?>
 
-        <div class="stats">
-            <div class="stat"><strong><?= (int) $userStats['total'] ?></strong><span>всего</span></div>
-            <div class="stat"><strong><?= (int) $userStats['with_contact'] ?></strong><span>оставили контакт</span></div>
-            <div class="stat"><strong><?= (int) $userStats['started_only'] ?></strong><span>только открыли</span></div>
-            <div class="stat"><strong><?= (int) $userStats['drip_steps_sent'] ?></strong><span>сообщений рассылки</span></div>
-        </div>
+    <?php elseif ($tab === 'dealers'): ?>
 
-        <?php if ($users === []): ?>
-            <p class="empty-state">Пока нет клиентов. Как только кто-то нажмёт «Начать» в боте, запись появится здесь.</p>
+        <?php
+        if ($pdo !== null) {
+            Database::migrateDealerProfileColumns($pdo);
+            $allDealers = $dealerService->listAllDealers();
+            $dealerTagCounts = $dealerService->deeplinkCountsByDealerId();
+        }
+        ?>
+
+        <?php if ($dealerTextsDealer !== null && $dealerFunnelForm !== null): ?>
+            <?php require __DIR__ . '/partials/dealers-texts-page.php'; ?>
+        <?php elseif ($dealerFormMode): ?>
+            <?php require __DIR__ . '/partials/dealers-form-page.php'; ?>
         <?php else: ?>
-            <div class="table-wrap">
-                <table class="data">
-                    <thead>
-                        <tr>
-                            <th>Клиент</th>
-                            <th>Открыл бота</th>
-                            <th>Оставил контакт</th>
-                            <th>Получил сообщения</th>
-                            <th>Откуда пришёл</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    <?php foreach ($users as $u): ?>
-                        <?php
-                        $ds = $u['drip_sent'] ?? [];
-                        $dsText = is_array($ds) && $ds !== [] ? implode(', ', array_map('strval', $ds)) : '—';
-                        ?>
-                        <tr>
-                            <td><?= adminFormatClientCell($u) ?></td>
-                            <td><?= adminH(adminFormatTime($u['started_at'] ?? null)) ?></td>
-                            <td><?= adminH(adminFormatTime($u['contact_at'] ?? null)) ?></td>
-                            <td><?= adminH($dsText) ?></td>
-                            <td><?= adminH((string) ($u['_source'] ?? '')) ?: '—' ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
+            <?php require __DIR__ . '/partials/dealers-list.php'; ?>
         <?php endif; ?>
 
     <?php elseif ($tab === 'log'): ?>
@@ -285,15 +378,17 @@ header('Content-Type: text/html; charset=utf-8');
         <h1 class="page-title">Журнал</h1>
         <p class="lead">Последние события и сообщения об ошибках. Если бот ведёт себя странно — покажите этот раздел разработчику.</p>
 
-        <form class="inline-form" method="get">
+        <form class="ui-filter-bar" method="get">
             <input type="hidden" name="tab" value="log">
-            <label class="field-label" for="lines">Показать строк</label>
-            <select name="lines" id="lines">
-                <?php foreach ([100, 200, 500, 1000, 2000] as $n): ?>
-                    <option value="<?= $n ?>" <?= $logLines === $n ? 'selected' : '' ?>><?= $n ?></option>
-                <?php endforeach; ?>
-            </select>
-            <button type="submit" class="btn btn--ghost">Обновить</button>
+            <label class="field-label ui-filter-bar__label" for="lines">Показать строк</label>
+            <div class="ui-filter-bar__controls">
+                <select name="lines" id="lines" class="ui-select--auto">
+                    <?php foreach ([100, 200, 500, 1000, 2000] as $n): ?>
+                        <option value="<?= $n ?>" <?= $logLines === $n ? 'selected' : '' ?>><?= $n ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <button type="submit" class="btn btn--ghost btn--sm">Обновить</button>
+            </div>
         </form>
 
         <p class="field-hint log-hint">
@@ -328,15 +423,14 @@ header('Content-Type: text/html; charset=utf-8');
             </details>
         <?php endif; ?>
 
+    <?php elseif ($tab === 'settings'): ?>
+
+        <?php require __DIR__ . '/partials/settings-tab.php'; ?>
+
     <?php elseif ($tab === 'data'): ?>
 
         <h1 class="page-title">Служебное</h1>
         <p class="lead">Технические данные для поддержки. Воронка и рассылка — в соответствующих разделах.</p>
-
-        <div class="stats">
-            <div class="stat"><strong><?= count($sourceFiles) ?></strong><span>меток «откуда пришёл»</span></div>
-            <div class="stat"><strong><?= count($steps) ?></strong><span>сообщений в цепочке</span></div>
-        </div>
 
         <div class="section-label">Режим тестирования</div>
         <form method="post" class="card">
@@ -347,41 +441,45 @@ header('Content-Type: text/html; charset=utf-8');
             <button type="submit" class="btn" style="margin-top:1rem">Сохранить</button>
         </form>
 
+        <?php if ($dbConfigured): ?>
+            <div class="section-label">База данных</div>
+            <div class="card card--stack">
+                <p class="field-hint">Шаг 1: таблицы. Шаг 2: импорт из <code>data/users</code> и меток — дилер «default», учётка владельца из <code>admin_login</code> / <code>admin_password</code> (или <code>admin_secret</code> при первом импорте).</p>
+                <div class="btn-row">
+                    <form method="post" class="inline-form">
+                        <input type="hidden" name="tab" value="data">
+                        <input type="hidden" name="action" value="install_db_schema">
+                        <button type="submit" class="btn">1. Установить схему БД</button>
+                    </form>
+                    <form method="post" class="inline-form" onsubmit="return confirm('Импорт перезапишет данные в bot_users и создаст дилера default, если его нет. Продолжить?');">
+                        <input type="hidden" name="tab" value="data">
+                        <input type="hidden" name="action" value="migrate_storage">
+                        <button type="submit" class="btn btn--ghost">2. Импорт из storage</button>
+                    </form>
+                </div>
+                <?php if ($pdo !== null && AdminAuth::tableReady($pdo)): ?>
+                    <p class="field-hint">В системе <?= (int) AdminAuth::countAccounts($pdo) ?> учётных записей. Смена входа — в разделе <a href="?tab=settings">Настройки</a>.</p>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
         <div class="section-label">Чат команды</div>
         <div class="card">
-            <?php if ($groupChatId === ''): ?>
-                <p class="field-hint">Чат для уведомлений менеджерам ещё не привязан. Добавьте бота в группу MAX — привязка произойдёт автоматически.</p>
-            <?php else: ?>
-                <p>Идентификатор чата:</p>
-                <pre class="mono"><?= adminH(trim($groupChatId)) ?></pre>
+            <p class="field-hint">Для мульти-дилера группу указывают в карточке дилера («ID группы MAX»). Ниже — все чаты, где есть бот.</p>
+            <?php if ($groupChatId !== ''): ?>
+                <p class="field-hint">Legacy-файл <code>data/group_chat_id</code>: <code><?= adminH(trim($groupChatId)) ?></code></p>
             <?php endif;
             $cfgGroup = (int) ($config['group_chat_id'] ?? 0);
             if ($cfgGroup !== 0): ?>
-                <p class="field-hint">Задано вручную в настройках: <?= (int) $cfgGroup ?></p>
+                <p class="field-hint">Fallback в config.php: <?= (int) $cfgGroup ?></p>
             <?php endif; ?>
+            <?php
+            $maxChatsTargetInputId = null;
+            require __DIR__ . '/partials/max-chats-picker.php';
+            ?>
         </div>
 
-        <div class="section-label">Откуда приходили клиенты</div>
-        <?php if ($sourceFiles === []): ?>
-            <p class="empty-state">Пока нет данных о рекламных метках.</p>
-        <?php else: ?>
-            <div class="table-wrap">
-                <table class="data">
-                    <thead><tr><th>Клиент</th><th>Метка</th></tr></thead>
-                    <tbody>
-                    <?php foreach ($sourceFiles as $sf):
-                        $uid = (int) preg_replace('/\.txt$/', '', basename($sf));
-                        $src = trim((string) @file_get_contents($sf));
-                        ?>
-                        <tr>
-                            <td class="mono"><?= $uid ?></td>
-                            <td><?= adminH($src) ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        <?php endif; ?>
+        <p class="field-hint">Метки переходов в бота — в разделе <a href="?tab=analytics">Аналитика → Источники</a>.</p>
 
         <?php
         $funnelRaw = is_readable($funnelPath) ? (string) @file_get_contents($funnelPath) : '';
@@ -391,10 +489,10 @@ header('Content-Type: text/html; charset=utf-8');
                 <pre><?= adminH($funnelRaw) ?></pre>
             </details>
         <?php endif;
-        $campaignRaw = is_readable($campaignPath) ? (string) @file_get_contents($campaignPath) : '';
-        if ($campaignRaw !== ''): ?>
+        $campaignRaw = json_encode(['steps' => $steps], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        if ($campaignRaw !== false && $campaignRaw !== '' && $campaignRaw !== 'null'): ?>
             <details class="tech">
-                <summary>Исходные данные цепочки рассылки (для разработчика)</summary>
+                <summary>Глобальная цепочка рассылки (БД или файл)</summary>
                 <pre><?= adminH($campaignRaw) ?></pre>
             </details>
         <?php endif; ?>
@@ -404,137 +502,24 @@ header('Content-Type: text/html; charset=utf-8');
         <?php require __DIR__ . '/partials/funnel-tab.php'; ?>
 
     <?php elseif ($tab === 'drip'): ?>
-
-        <h1 class="page-title">Рассылки</h1>
-        <p class="lead">Автоматические сообщения в MAX после того, как клиент оставил контакт. Каждое сообщение уходит через заданное число дней — расписание проверяет cron на сервере.</p>
-
-        <?= adminMediaHealthBannerHtml($base, $dripMediaTokens) ?>
-
-        <div class="section-label">1. Загрузка вложений в MAX</div>
-        <div class="card">
-            <ol class="workflow">
-                <li>Выберите тип файла и нажмите <strong>Отправить в MAX</strong>.</li>
-                <li>Скопируйте <strong>код вложения</strong> из блока «Результат загрузки».</li>
-                <li>Раскройте нужное сообщение в цепочке (блок 2 ниже) и вставьте код в поле фото, видео или документа.</li>
-            </ol>
-            <form id="uploadForm" class="js-upload-form" data-result-id="uploadResult" data-copy-id="copyTokenBtn" enctype="multipart/form-data">
-                <label class="field-label" for="uploadType">Тип файла</label>
-                <select name="type" id="uploadType" class="js-upload-type">
-                    <option value="image">Фото</option>
-                    <option value="video">Видео</option>
-                    <option value="file">Документ</option>
-                </select>
-                <label class="field-label" for="uploadFile">Файл с компьютера</label>
-                <input type="file" name="file" id="uploadFile" class="js-upload-file" required>
-                <button type="submit" class="btn">Отправить в MAX</button>
-            </form>
-            <div class="upload-actions">
-                <span class="field-label" style="margin:0">Результат загрузки</span>
-                <button type="button" class="btn btn--ghost js-copy-token" id="copyTokenBtn" hidden>Скопировать код</button>
-            </div>
-            <pre id="uploadResult" class="upload-result js-upload-result"></pre>
-        </div>
-
-        <form method="post">
-            <input type="hidden" name="tab" value="drip">
-            <input type="hidden" name="action" value="save_all">
-
-            <div class="section-label">2. Сообщения цепочки</div>
-            <p class="field-hint" style="margin-top:-0.5rem;margin-bottom:1rem">Раскройте сообщение, чтобы изменить текст, срок и вложения. Метка нужна только для списка — клиент её не видит.</p>
-
-            <?php foreach ($steps as $i => $step):
-                $stepOn = !empty($step['enabled']);
-                ?>
-                <details class="step-card"<?= $i === 0 ? ' open' : '' ?>>
-                    <summary><?php adminStepSummaryHead(adminStepSummaryTitle($step), $stepOn, adminStepSummaryMetaDays($step)); ?></summary>
-                    <div class="step-body<?= $stepOn ? '' : ' step-body--disabled' ?>">
-                        <?php adminStepSwitch('enabled[' . (int) $i . ']', $stepOn, 'drip_enabled_' . (int) $i, 'Сообщение включено'); ?>
-
-                        <label class="field-label">Метка (только в этой панели)</label>
-                        <input type="text" name="step_id[]" value="<?= adminH((string) ($step['id'] ?? '')) ?>" required placeholder="Например: Напоминание через 2 дня">
-
-                        <label class="field-label">Через сколько дней после контакта</label>
-                        <input type="number" name="after_days[]" min="0" value="<?= (int) ($step['after_days'] ?? 0) ?>">
-
-                        <label class="field-label">Текст в MAX</label>
-                        <textarea name="text[]" placeholder="Текст, который увидит клиент в чате"><?= adminH((string) ($step['text'] ?? '')) ?></textarea>
-
-                        <div class="attachments-block">
-                            <p class="attachments-intro">Вложения необязательны. Код вставляется из блока «Результат загрузки» выше.</p>
-                            <label class="field-label">Коды фото</label>
-                            <textarea name="image_tokens[]" rows="2" placeholder="По одному коду на строку"><?= adminH(implode("\n", is_array($step['image_tokens'] ?? null) ? $step['image_tokens'] : [])) ?></textarea>
-                            <?php
-                            $stepImgRaw = implode("\n", is_array($step['image_tokens'] ?? null) ? $step['image_tokens'] : []);
-                            echo adminMediaTokensMultilineWarningHtml($base, $stepImgRaw);
-                            ?>
-
-                            <label class="field-label">Код видео</label>
-                            <input type="text" name="video_token[]" value="<?= adminH((string) ($step['video_token'] ?? '')) ?>" placeholder="Один код после загрузки видео">
-                            <?= adminMediaTokenWarningHtml($base, (string) ($step['video_token'] ?? '')) ?>
-
-                            <label class="field-label">Код документа</label>
-                            <input type="text" name="file_token[]" value="<?= adminH((string) ($step['file_token'] ?? '')) ?>" placeholder="Один код после загрузки файла">
-                            <?= adminMediaTokenWarningHtml($base, (string) ($step['file_token'] ?? '')) ?>
-
-                            <label class="field-label">Кнопки-ссылки (необязательно)</label>
-                            <p class="field-hint">По одной на строку: <code>Подпись|https://ссылка</code> — открывают сайт, канал MAX и т.д.</p>
-                            <textarea name="link_buttons[]" rows="2" placeholder="Официальный канал|https://max.ru/..."><?= adminH(adminFormatLinkButtonLines(is_array($step['link_buttons'] ?? null) ? $step['link_buttons'] : [])) ?></textarea>
-
-                            <label class="field-label">CTA — связаться с менеджером (необязательно)</label>
-                            <p class="field-hint">По одной на строку: <code>Подпись|Метка для менеджеров|Ответ клиенту</code>. Третья часть необязательна. При нажатии клиент получает ответ, в группу уходит уведомление.</p>
-                            <textarea name="action_buttons[]" rows="3" placeholder="Перезвоните мне|Запрос перезвона|Спасибо! Перезвоним в течение часа.&#10;Хочу заказать|Клиент хочет заказать"><?= adminH(adminFormatActionButtonLines(is_array($step['action_buttons'] ?? null) ? $step['action_buttons'] : [])) ?></textarea>
-                        </div>
-                    </div>
-                </details>
-            <?php endforeach; ?>
-
-            <details class="step-card step-card--add">
-                <summary>Добавить сообщение в цепочку</summary>
-                <div class="step-body">
-                    <p class="attachments-intro">Заполните поля и нажмите «Сохранить изменения» внизу — новое сообщение добавится к цепочке.</p>
-                    <?php adminStepSwitch('new_enabled', false, 'drip_new_enabled', 'Сообщение включено'); ?>
-
-                    <label class="field-label">Метка (только в этой панели)</label>
-                    <input type="text" name="new_step_id" placeholder="Например: Через 7 дней">
-
-                    <label class="field-label">Через сколько дней после контакта</label>
-                    <input type="number" name="new_after_days" min="0" value="2">
-
-                    <label class="field-label">Текст в MAX</label>
-                    <textarea name="new_text" placeholder="Текст нового сообщения"></textarea>
-
-                    <div class="attachments-block">
-                        <p class="attachments-intro">Вложения необязательны. Код вставляется из блока «Результат загрузки» выше.</p>
-                        <label class="field-label">Коды фото</label>
-                        <textarea name="new_image_tokens" rows="2" placeholder="По одному коду на строку"></textarea>
-
-                        <label class="field-label">Код видео</label>
-                        <input type="text" name="new_video_token" placeholder="Один код после загрузки видео">
-
-                        <label class="field-label">Код документа</label>
-                        <input type="text" name="new_file_token" placeholder="Один код после загрузки файла">
-
-                        <label class="field-label">Кнопки-ссылки (необязательно)</label>
-                        <p class="field-hint">Подпись|https://ссылка</p>
-                        <textarea name="new_link_buttons" rows="2" placeholder="Официальный канал|https://max.ru/..."></textarea>
-
-                        <label class="field-label">CTA — связаться с менеджером (необязательно)</label>
-                        <p class="field-hint">Подпись|Метка для менеджеров|Ответ клиенту</p>
-                        <textarea name="new_action_buttons" rows="3" placeholder="Перезвоните мне|Запрос перезвона"></textarea>
-                    </div>
-                </div>
-            </details>
-
-            <button type="submit" class="btn">Сохранить изменения</button>
-        </form>
+        <?php
+        $dripDealerMode = false;
+        $dealerDripHasOverride = false;
+        require __DIR__ . '/partials/drip-tab.php';
+        ?>
 
     <?php endif; ?>
 
-<?php endif; ?>
-
+        </div>
+    </main>
 </div>
-<?php if (adminIsAuthed()): ?>
-<script src="assets/admin.js"></script>
+
 <?php endif; ?>
+<?php if (!empty($adminFlash)): ?>
+<script type="application/json" id="adminFlashData"><?= json_encode($adminFlash, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+<?php endif; ?>
+<div class="toast-host" id="adminToastHost" aria-live="polite" aria-atomic="true"></div>
+<template id="tpl-media-token-remove-icon"><?= adminIconSvg('trash') ?></template>
+<script src="assets/admin.js"></script>
 </body>
 </html>

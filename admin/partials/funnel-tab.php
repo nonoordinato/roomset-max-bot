@@ -23,69 +23,20 @@ $funnelMediaBanner = adminMediaHealthBannerHtml($base, $funnelMediaTokens);
 
 ?>
 
+        <?php if (empty($funnelDealerMode)): ?>
         <h1 class="page-title">Воронка</h1>
-
         <p class="lead">Задайте начальные параметры воронки.</p>
+        <?php endif; ?>
 
         <?= $funnelMediaBanner ?>
 
-        <div class="section-label">Загрузка файлов в MAX</div>
-
-        <p class="field-hint">Файлы можно использовать в сообщениях MAX как вложение.</p>
-
-        <div class="card">
-
-            <ol class="workflow">
-
-                <li>Выберите тип и файл → <strong>Отправить в MAX</strong>.</li>
-
-                <li>Скопируйте код и вставьте в поле «Код фото», «Код видео» или «Код документа» в блоках ниже.</li>
-
-            </ol>
-
-            <form class="js-upload-form" data-result-id="funnelUploadResult" data-copy-id="funnelCopyTokenBtn" enctype="multipart/form-data">
-
-                <label class="field-label" for="funnelUploadType">Тип файла</label>
-
-                <select name="type" id="funnelUploadType" class="js-upload-type">
-
-                    <option value="image">Фото</option>
-
-                    <option value="video">Видео</option>
-
-                    <option value="file">Документ</option>
-
-                </select>
-
-                <label class="field-label" for="funnelUploadFile">Файл</label>
-
-                <input type="file" name="file" id="funnelUploadFile" class="js-upload-file" required>
-
-                <button type="submit" class="btn">Отправить в MAX</button>
-
-            </form>
-
-            <div class="upload-actions">
-
-                <span class="field-label" style="margin:0">Результат загрузки</span>
-
-                <button type="button" class="btn btn--ghost js-copy-token" id="funnelCopyTokenBtn" hidden>Скопировать код</button>
-
-            </div>
-
-            <pre id="funnelUploadResult" class="upload-result js-upload-result"></pre>
-
-        </div>
-
-
-
-        <form method="post">
-
-            <input type="hidden" name="tab" value="funnel">
-
-            <input type="hidden" name="action" value="save_funnel">
-
-
+        <form method="post" class="form-stack">
+            <input type="hidden" name="tab" value="<?= !empty($funnelDealerMode) ? 'dealers' : 'funnel' ?>">
+            <input type="hidden" name="action" value="<?= !empty($funnelDealerMode) ? 'save_dealer_funnel' : 'save_funnel' ?>">
+            <?php if (!empty($funnelDealerMode) && !empty($funnelDealerId)): ?>
+                <input type="hidden" name="dealer_texts_id" value="<?= (int) $funnelDealerId ?>">
+                <input type="hidden" name="dealer_funnel_id" value="<?= (int) $funnelDealerId ?>">
+            <?php endif; ?>
 
             <details class="step-card" open>
 
@@ -109,18 +60,28 @@ $funnelMediaBanner = adminMediaHealthBannerHtml($base, $funnelMediaTokens);
 
                     <div class="attachments-block">
 
-                        <p class="attachments-intro">Вложения необязательны. Код скопируйте и вставьте из блока «Загрузка файлов в MAX» выше.</p>
-
-                        <label class="field-label" for="welcome_image_token">Код фото</label>
-
-                        <input type="text" name="welcome_image_token" id="welcome_image_token" value="<?= adminH((string) ($funnel['welcome_image_token'] ?? '')) ?>">
+                        <?php
+                        adminMediaTokenField(
+                            'welcome_image_token',
+                            'Код фото',
+                            'image',
+                            'welcome_image_token',
+                            (string) ($funnel['welcome_image_token'] ?? '')
+                        );
+                        ?>
                         <?= adminMediaTokenWarningHtml($base, (string) ($funnel['welcome_image_token'] ?? '')) ?>
 
 
 
-                        <label class="field-label" for="welcome_video_token">Код видео</label>
-
-                        <input type="text" name="welcome_video_token" id="welcome_video_token" value="<?= adminH((string) ($funnel['welcome_video_token'] ?? '')) ?>">
+                        <?php
+                        adminMediaTokenField(
+                            'welcome_video_token',
+                            'Код видео',
+                            'video',
+                            'welcome_video_token',
+                            (string) ($funnel['welcome_video_token'] ?? '')
+                        );
+                        ?>
                         <?= adminMediaTokenWarningHtml($base, (string) ($funnel['welcome_video_token'] ?? '')) ?>
 
                     </div>
@@ -147,18 +108,29 @@ $funnelMediaBanner = adminMediaHealthBannerHtml($base, $funnelMediaTokens);
 
 
 
-                    <label class="field-label" for="showroom_image_tokens">Коды фото</label>
-
-                    <p class="field-hint">По одному коду на строку.</p>
-
-                    <textarea name="showroom_image_tokens" id="showroom_image_tokens" rows="2" placeholder="По одному коду на строку"><?= adminH($followUpImgLines) ?></textarea>
+                    <?php
+                    adminMediaTokenField(
+                        'showroom_image_tokens',
+                        'Коды фото',
+                        'image',
+                        'showroom_image_tokens',
+                        $followUpImgLines,
+                        'textarea'
+                    );
+                    ?>
                     <?= adminMediaTokensMultilineWarningHtml($base, $followUpImgLines) ?>
 
 
 
-                    <label class="field-label" for="showroom_video_token">Код видео</label>
-
-                    <input type="text" name="showroom_video_token" id="showroom_video_token" value="<?= adminH((string) ($funnel['showroom_video_token'] ?? '')) ?>">
+                    <?php
+                    adminMediaTokenField(
+                        'showroom_video_token',
+                        'Код видео',
+                        'video',
+                        'showroom_video_token',
+                        (string) ($funnel['showroom_video_token'] ?? '')
+                    );
+                    ?>
                     <?= adminMediaTokenWarningHtml($base, (string) ($funnel['showroom_video_token'] ?? '')) ?>
 
 
@@ -287,9 +259,15 @@ $funnelMediaBanner = adminMediaHealthBannerHtml($base, $funnelMediaTokens);
 
                                 <div class="js-menu-reply-file"<?= $replyMode !== 'file' ? ' hidden' : '' ?>>
 
-                                    <label class="field-label" for="menu_btn_reply_file_token_<?= (int) $i ?>">Код файла</label>
-
-                                    <input type="text" name="menu_btn_reply_file_token[]" id="menu_btn_reply_file_token_<?= (int) $i ?>" value="<?= adminH((string) ($mb['reply_file_token'] ?? '')) ?>">
+                                    <?php
+                                    adminMediaTokenField(
+                                        'menu_btn_reply_file_token_' . (int) $i,
+                                        'Код файла',
+                                        'file',
+                                        'menu_btn_reply_file_token[]',
+                                        (string) ($mb['reply_file_token'] ?? '')
+                                    );
+                                    ?>
                                     <?= adminMediaTokenWarningHtml($base, (string) ($mb['reply_file_token'] ?? '')) ?>
 
                                     <label class="field-label" for="menu_btn_reply_file_caption_<?= (int) $i ?>">Подпись к файлу</label>

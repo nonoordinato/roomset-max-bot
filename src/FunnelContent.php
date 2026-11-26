@@ -74,6 +74,32 @@ final class FunnelContent
     }
 
     /**
+     * Override воронки из settings_json дилера (только известные ключи).
+     *
+     * @param array<string, mixed> $config
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    public static function mergeDealerOverrides(array $config, array $settings): array
+    {
+        foreach (self::KEYS as $key) {
+            if (array_key_exists($key, $settings)) {
+                $config[$key] = $settings[$key];
+            }
+        }
+        foreach (self::LEGACY_MENU_KEYS as $key) {
+            if (array_key_exists($key, $settings)) {
+                $config[$key] = $settings[$key];
+            }
+        }
+        if (isset($settings['address_block']) && is_string($settings['address_block'])) {
+            $config['address_block'] = $settings['address_block'];
+        }
+
+        return self::withMenuButtons($config);
+    }
+
+    /**
      * @param array<string, mixed> $config
      * @return array<string, mixed>
      */

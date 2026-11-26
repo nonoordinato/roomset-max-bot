@@ -10,8 +10,8 @@ declare(strict_types=1);
  */
 
 $base = __DIR__;
-$configPath = $base . '/config.php';
-if (!is_readable($configPath)) {
+require_once $base . '/src/ProjectConfig.php';
+if (!is_readable(ProjectConfig::configPath($base))) {
     http_response_code(500);
     header('Content-Type: text/plain; charset=utf-8');
     echo 'config.php not found';
@@ -19,7 +19,7 @@ if (!is_readable($configPath)) {
 }
 
 /** @var array<string, mixed> $config */
-$config = require $configPath;
+$config = ProjectConfig::load($base);
 
 $key = (string) ($_GET['key'] ?? '');
 $install = (string) ($config['install_secret'] ?? '');

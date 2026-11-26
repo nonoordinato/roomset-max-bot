@@ -1,24 +1,33 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/ProfileStore.php';
+require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/DripCampaignRepository.php';
+
 /**
- * Drip-рассылка по дням от contact_at (файл data/drip_campaign.json + data/users/).
+ * Drip-рассылка по дням от contact_at (MySQL drip_campaigns или data/drip_campaign.json).
  */
 final class DripCampaign
 {
     private string $campaignPath;
-    private UserStore $users;
+    private ProfileStore $users;
     /** @var array<string, mixed> */
     private array $config;
+    private ?PDO $pdo;
 
     /**
      * @param array<string, mixed> $config
      */
-    public function __construct(string $projectRoot, UserStore $users, array $config)
+    public function __construct(string $projectRoot, ProfileStore $users, array $config)
     {
-        $this->campaignPath = rtrim($projectRoot, '/\\') . '/data/drip_campaign.json';
+        $this->campaignPath = DripCampaignRepository::defaultFilePath($projectRoot);
         $this->users = $users;
         $this->config = $config;
+        $this->pdo = Database::connect($config);
+        if ($this->pdo !== null && Database::schemaReady($this->pdo)) {
+            Database::ensureDripCampaignsSchema($this->pdo, $projectRoot);
+        }
     }
 
     /**
@@ -26,15 +35,13 @@ final class DripCampaign
      */
     public function runDue(MaxClient $api): array
     {
-        $steps = $this->loadSteps();
-        if ($steps === []) {
-            return ['sent' => 0, 'errors' => 0];
-        }
         $format = (string) ($this->config['format'] ?? 'markdown');
         $delayMs = max(0, (int) ($this->config['drip_send_delay_ms'] ?? 50));
         $sent = 0;
         $errors = 0;
         $now = time();
+        /** @var array<int, list<array<string, mixed>>> $stepsByDealer */
+        $stepsByDealer = [];
 
         foreach ($this->users->listWithContact() as $user) {
             $userId = (int) ($user['user_id'] ?? 0);
@@ -43,6 +50,14 @@ final class DripCampaign
                 continue;
             }
             if (!empty($user['drip_dialog_blocked'])) {
+                continue;
+            }
+            $dealerId = max(0, (int) ($user['dealer_id'] ?? 0));
+            if (!isset($stepsByDealer[$dealerId])) {
+                $stepsByDealer[$dealerId] = $this->loadStepsForDealer($dealerId);
+            }
+            $steps = $stepsByDealer[$dealerId];
+            if ($steps === []) {
                 continue;
             }
             /** @var list<string> $done */
@@ -66,7 +81,7 @@ final class DripCampaign
                     $this->sendStep($api, $userId, $step, $format);
                     $this->users->markDripSent($userId, $stepId);
                     $sent++;
-                    $this->log('drip sent user=' . $userId . ' step=' . $stepId);
+                    $this->log('drip sent user=' . $userId . ' dealer=' . $dealerId . ' step=' . $stepId);
                 } catch (Throwable $e) {
                     $errors++;
                     if (self::isDialogSuspendedError($e)) {
@@ -95,48 +110,43 @@ final class DripCampaign
      */
     public function loadSteps(): array
     {
-        if (!is_readable($this->campaignPath)) {
-            return [];
-        }
-        $raw = @file_get_contents($this->campaignPath);
-        if ($raw === false || $raw === '') {
-            return [];
-        }
-        try {
-            /** @var array<string, mixed> $data */
-            $data = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-        } catch (Throwable $e) {
-            return [];
-        }
-        $steps = $data['steps'] ?? [];
-        if (!is_array($steps)) {
-            return [];
-        }
-        $out = [];
-        foreach ($steps as $step) {
-            if (is_array($step)) {
-                $out[] = $step;
+        return $this->loadStepsForDealer(0);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function loadStepsForDealer(int $dealerId): array
+    {
+        $dealerId = max(0, $dealerId);
+        if ($this->pdo !== null && DripCampaignRepository::tableReady($this->pdo)) {
+            if ($dealerId > 0) {
+                $own = DripCampaignRepository::loadSteps($this->pdo, $dealerId);
+                if ($own !== []) {
+                    return $own;
+                }
             }
+
+            return DripCampaignRepository::loadGlobalSteps($this->pdo, dirname($this->campaignPath, 2));
         }
-        usort($out, static function (array $a, array $b): int {
-            return ((int) ($a['after_days'] ?? 0)) <=> ((int) ($b['after_days'] ?? 0));
-        });
-        return $out;
+
+        return DripCampaignRepository::loadStepsFromFile($this->campaignPath);
     }
 
     /**
      * @return array<string, mixed>|null
      */
-    public function findStepById(string $stepId): ?array
+    public function findStepById(string $stepId, int $dealerId = 0): ?array
     {
         if ($stepId === '') {
             return null;
         }
-        foreach ($this->loadSteps() as $step) {
+        foreach ($this->loadStepsForDealer($dealerId) as $step) {
             if ((string) ($step['id'] ?? '') === $stepId) {
                 return $step;
             }
         }
+
         return null;
     }
 
@@ -145,7 +155,8 @@ final class DripCampaign
      */
     public function sendAllStepsToUser(MaxClient $api, int $userId): void
     {
-        $steps = $this->loadSteps();
+        $dealerId = $this->users->getDealerId($userId);
+        $steps = $this->loadStepsForDealer($dealerId);
         if ($steps === []) {
             return;
         }

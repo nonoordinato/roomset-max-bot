@@ -1,12 +1,14 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/UserStore.php';
+require_once __DIR__ . '/ProfileStore.php';
+require_once __DIR__ . '/DealerService.php';
 require_once __DIR__ . '/BitrixClient.php';
 require_once __DIR__ . '/MessageBuilder.php';
 require_once __DIR__ . '/DripCampaign.php';
 require_once __DIR__ . '/FunnelContent.php';
 require_once __DIR__ . '/TestMode.php';
+require_once __DIR__ . '/MaxChatRegistry.php';
 
 /**
  * Воронка: старт → контакт → шоурум + меню; Битрикс24; уведомления в группу.
@@ -15,11 +17,13 @@ final class BotHandler
 {
     private const CB_CATALOG = 'catalog';
     private const MENU_PAYLOAD_PREFIX = 'menu:';
+    private const PICK_CITY_PREFIX = 'pick_city:';
     private MaxClient $api;
     /** @var array<string, mixed> */
     private array $config;
     private string $projectRoot;
-    private UserStore $userStore;
+    private ProfileStore $userStore;
+    private DealerService $dealerService;
     private BitrixClient $bitrix;
 
     /**
@@ -30,7 +34,8 @@ final class BotHandler
         $this->api = $api;
         $this->config = $config;
         $this->projectRoot = $projectRoot ?? dirname(__DIR__);
-        $this->userStore = new UserStore($this->projectRoot);
+        $this->userStore = new ProfileStore($this->projectRoot, $config);
+        $this->dealerService = DealerService::fromConfig($config);
         $this->bitrix = new BitrixClient();
     }
 
@@ -70,16 +75,38 @@ final class BotHandler
         $startPayload = $this->extractStartPayloadFromBotStarted($u);
         $this->saveUserStartSource($userId, $startPayload);
         $this->userStore->touchStarted($userId);
-        $line = (string) ($this->config['welcome_text'] ?? 'Здравствуйте!');
-        $body = $this->buildWelcomeBody($line);
-        $this->api->sendMessageToUser($userId, $body);
 
-        if (TestMode::isEnabled($this->projectRoot)) {
-            $this->runTestFunnel($userId);
+        if ($this->dealerService->isActive()) {
+            $resolved = $this->dealerService->resolveDeeplink(
+                is_string($startPayload) ? $startPayload : null
+            );
+            if ($resolved !== null) {
+                $this->userStore->assignDealer(
+                    $userId,
+                    $resolved['dealer_id'],
+                    $resolved['outlet_id'] ?? null,
+                    is_string($startPayload) ? $startPayload : null
+                );
+            } elseif ($this->userStore->getDealerId($userId) === 0) {
+                $sole = $this->dealerService->soleActiveDealerId();
+                if ($sole > 0) {
+                    $this->userStore->assignDealer($userId, $sole, null, null);
+                }
+            }
+        }
+
+        if ($this->dealerService->needsCityPicker($this->userStore->getDealerId($userId))
+            && ($startPayload === null || (is_string($startPayload) && trim($startPayload) === ''))) {
+            $this->sendCityPicker($userId);
+        } else {
+            $this->sendWelcomeToUser($userId);
+            if (TestMode::isEnabled($this->projectRoot)) {
+                $this->runTestFunnel($userId);
+            }
         }
 
         if (!empty($this->config['group_notify_on_start'])) {
-            $g = $this->resolveGroupChatId();
+            $g = $this->resolveGroupChatId($userId);
             if ($g !== null) {
                 $name = (string) ($user['name'] ?? 'Клиент');
                 $un = (string) ($user['username'] ?? '');
@@ -93,6 +120,63 @@ final class BotHandler
                 );
             }
         }
+    }
+
+    private function sendWelcomeToUser(int $userId): void
+    {
+        $cfg = $this->configForUser($userId);
+        $line = (string) ($cfg['welcome_text'] ?? 'Здравствуйте!');
+        $body = $this->buildWelcomeBody($line, $cfg);
+        $this->api->sendMessageToUser($userId, $body);
+    }
+
+    private function sendCityPicker(int $userId): void
+    {
+        $dealers = $this->dealerService->listActiveForCityPicker();
+        if ($dealers === []) {
+            $this->sendWelcomeToUser($userId);
+
+            return;
+        }
+        $text = trim((string) ($this->config['city_picker_text'] ?? ''));
+        if ($text === '') {
+            $text = 'В каком городе вы находитесь?';
+        }
+        $rows = [];
+        foreach ($dealers as $d) {
+            $label = trim((string) ($d['city_name'] ?? ''));
+            if ($label === '') {
+                $label = trim((string) ($d['name'] ?? 'Город'));
+            }
+            $rows[] = [[
+                'type' => 'callback',
+                'text' => $label,
+                'payload' => self::PICK_CITY_PREFIX . (int) ($d['id'] ?? 0),
+            ]];
+        }
+        $format = (string) ($this->config['format'] ?? 'markdown');
+        $this->api->sendMessageToUser($userId, MessageBuilder::text(
+            $text,
+            $format,
+            [MessageBuilder::inlineKeyboard($rows)]
+        ));
+    }
+
+    /**
+     * @param array<string, mixed> $cfg
+     * @return array<string, mixed>
+     */
+    private function configForUser(int $userId): array
+    {
+        if (!$this->dealerService->isActive()) {
+            return $this->config;
+        }
+        $dealerId = $this->userStore->getDealerId($userId);
+        if ($dealerId <= 0) {
+            return $this->config;
+        }
+
+        return $this->dealerService->mergeConfigForDealer($this->config, $dealerId);
     }
 
     /**
@@ -111,6 +195,12 @@ final class BotHandler
             $this->logLine('bot_added: нет chat_id, фрагмент update: ' . $this->jsonSnippet($u));
             return;
         }
+        $chatTitle = '';
+        $chatNode = $u['chat'] ?? null;
+        if (is_array($chatNode)) {
+            $chatTitle = trim((string) ($chatNode['title'] ?? $chatNode['name'] ?? ''));
+        }
+        MaxChatRegistry::remember($this->projectRoot, $chatId, $chatTitle);
         $cfgId = (int) ($this->config['group_chat_id'] ?? 0);
         if ($cfgId !== 0) {
             $this->logLine("bot_added: в config задан group_chat_id={$cfgId}, auto-save в файл отключён");
@@ -141,6 +231,28 @@ final class BotHandler
         $callbackId = isset($cb['callback_id']) ? (string) $cb['callback_id'] : null;
         $payload = $cb['payload'] ?? '';
         if ($callbackId === null) {
+            return;
+        }
+        if (str_starts_with((string) $payload, self::PICK_CITY_PREFIX)) {
+            $uid = (int) (is_array($cb['user'] ?? null) ? ($cb['user']['user_id'] ?? 0) : 0);
+            if ($uid === 0) {
+                $uid = $this->userIdFromMessage($u);
+            }
+            if ($uid === 0) {
+                $this->api->answerCallback($callbackId, 'Не удалось определить пользователя');
+                return;
+            }
+            $dealerId = (int) substr((string) $payload, strlen(self::PICK_CITY_PREFIX));
+            if ($dealerId <= 0 || $this->dealerService->findById($dealerId) === null) {
+                $this->api->answerCallback($callbackId, 'Город недоступен');
+                return;
+            }
+            $this->userStore->assignDealer($uid, $dealerId, null, null);
+            $this->sendWelcomeToUser($uid);
+            if (TestMode::isEnabled($this->projectRoot)) {
+                $this->runTestFunnel($uid);
+            }
+            $this->api->answerCallback($callbackId, 'OK');
             return;
         }
         if ($payload === self::CB_CATALOG || str_starts_with((string) $payload, self::MENU_PAYLOAD_PREFIX)) {
@@ -183,7 +295,8 @@ final class BotHandler
     private function handleDripActionCallback(int $userId, string $stepId, int $buttonIndex, string $callbackId): void
     {
         $drip = new DripCampaign($this->projectRoot, $this->userStore, $this->config);
-        $step = $drip->findStepById($stepId);
+        $dealerId = $this->userStore->getDealerId($userId);
+        $step = $drip->findStepById($stepId, $dealerId);
         if ($step === null) {
             $this->api->answerCallback($callbackId, 'Сообщение устарело');
             return;
@@ -214,7 +327,7 @@ final class BotHandler
         $profile = $this->userStore->load($userId);
         $cName = is_array($profile) ? trim((string) ($profile['contact_name'] ?? '')) : '';
         $phone = is_array($profile) ? trim((string) ($profile['contact_phone'] ?? '')) : '';
-        $g = $this->resolveGroupChatId();
+        $g = $this->resolveGroupChatId($userId);
         if ($g !== null) {
             $profileMd = $this->maxUserProfileMarkdownLink($userId, $cName);
             $p = $phone !== '' ? $phone : 'не указан';
@@ -279,19 +392,20 @@ final class BotHandler
 
         $this->userStore->markContact($userId, $cName, $phone);
 
+        $cfg = $this->configForUser($userId);
         if (TestMode::isEnabled($this->projectRoot)) {
             $this->runTestFunnel($userId);
         } elseif ($firstContact) {
-            if ($this->isFunnelStepEnabled('showroom_enabled')) {
-                $this->sendShowroomToUser($userId);
+            if ($this->isFunnelStepEnabled('showroom_enabled', $cfg)) {
+                $this->sendShowroomToUser($userId, $cfg);
             }
-            if ($this->isFunnelStepEnabled('menu_enabled')) {
-                $this->sendPostContactMenu($userId);
+            if ($this->isFunnelStepEnabled('menu_enabled', $cfg)) {
+                $this->sendPostContactMenu($userId, $cfg);
             }
             $this->createBitrixLeadIfConfigured($userId, $cName, $phone, $source);
         }
 
-        $g = $this->resolveGroupChatId();
+        $g = $this->resolveGroupChatId($userId);
         if ($g !== null) {
             $p = $phone !== '' ? $phone : 'см. vcf в логах бота';
             $profileMd = $this->maxUserProfileMarkdownLink($userId, $cName);
@@ -308,33 +422,40 @@ final class BotHandler
         }
     }
 
-    private function isFunnelStepEnabled(string $key): bool
+    /**
+     * @param array<string, mixed> $cfg
+     */
+    private function isFunnelStepEnabled(string $key, array $cfg): bool
     {
-        if (!array_key_exists($key, $this->config)) {
+        if (!array_key_exists($key, $cfg)) {
             return true;
         }
-        return !empty($this->config[$key]);
+        return !empty($cfg[$key]);
     }
 
     private function runTestFunnel(int $userId): void
     {
+        $cfg = $this->configForUser($userId);
         $this->logLine('[test] полная воронка user_id=' . $userId);
-        $this->sendShowroomToUser($userId);
-        $this->sendPostContactMenu($userId);
+        $this->sendShowroomToUser($userId, $cfg);
+        $this->sendPostContactMenu($userId, $cfg);
         $drip = new DripCampaign($this->projectRoot, $this->userStore, $this->config);
         $drip->sendAllStepsToUser($this->api, $userId);
     }
 
-    private function sendShowroomToUser(int $userId): void
+    /**
+     * @param array<string, mixed> $cfg
+     */
+    private function sendShowroomToUser(int $userId, array $cfg): void
     {
-        $format = (string) ($this->config['format'] ?? 'markdown');
-        $text = (string) ($this->config['showroom_text'] ?? '');
-        $text = $this->appendFollowUpText($text);
-        $images = $this->config['showroom_image_tokens'] ?? [];
+        $format = (string) ($cfg['format'] ?? 'markdown');
+        $text = (string) ($cfg['showroom_text'] ?? '');
+        $text = $this->appendFollowUpText($text, $cfg);
+        $images = $cfg['showroom_image_tokens'] ?? [];
         if (!is_array($images)) {
             $images = [];
         }
-        $video = (string) ($this->config['showroom_video_token'] ?? '');
+        $video = (string) ($cfg['showroom_video_token'] ?? '');
         $bodies = MessageBuilder::buildBodiesWithMedia(
             $text,
             $format,
@@ -357,40 +478,47 @@ final class BotHandler
         }
     }
 
-    private function appendFollowUpText(string $text): string
+    /**
+     * @param array<string, mixed> $cfg
+     */
+    private function appendFollowUpText(string $text, array $cfg): string
     {
-        $template = trim((string) ($this->config['discount_text'] ?? ''));
+        $template = trim((string) ($cfg['discount_text'] ?? ''));
         if ($template === '') {
             return $text;
         }
         $line = MessageBuilder::substitutePlaceholders($template, [
-            'percent' => (string) ((int) ($this->config['discount_percent'] ?? 0)),
-            'days' => (string) ((int) ($this->config['discount_days'] ?? 0)),
+            'percent' => (string) ((int) ($cfg['discount_percent'] ?? 0)),
+            'days' => (string) ((int) ($cfg['discount_days'] ?? 0)),
         ]);
         return $text === '' ? $line : $text . "\n\n" . $line;
     }
 
-    private function sendPostContactMenu(int $userId): void
+    /**
+     * @param array<string, mixed> $cfg
+     */
+    private function sendPostContactMenu(int $userId, array $cfg): void
     {
-        $rows = $this->postContactMenuRows();
+        $rows = $this->postContactMenuRows($cfg);
         if ($rows === []) {
             return;
         }
-        $format = (string) ($this->config['format'] ?? 'markdown');
+        $format = (string) ($cfg['format'] ?? 'markdown');
         $this->api->sendMessageToUser($userId, MessageBuilder::text(
-            (string) ($this->config['post_contact_menu_hint'] ?? 'Выберите действие:'),
+            (string) ($cfg['post_contact_menu_hint'] ?? 'Выберите действие:'),
             $format,
             [MessageBuilder::inlineKeyboard($rows)]
         ));
     }
 
     /**
+     * @param array<string, mixed> $cfg
      * @return list<list<array<string, mixed>>>
      */
-    private function postContactMenuRows(): array
+    private function postContactMenuRows(array $cfg): array
     {
         $rows = [];
-        foreach (FunnelContent::resolveMenuButtons($this->config) as $btn) {
+        foreach (FunnelContent::resolveMenuButtons($cfg) as $btn) {
             $label = trim((string) ($btn['label'] ?? ''));
             if ($label === '') {
                 continue;
@@ -424,7 +552,7 @@ final class BotHandler
 
     private function handleMenuButtonReply(int $userId, string $buttonId): void
     {
-        $button = $this->findMenuButton($buttonId);
+        $button = $this->findMenuButton($buttonId, $this->configForUser($userId));
         if ($button === null) {
             $this->logLine('Кнопка меню не найдена: ' . $buttonId);
             return;
@@ -438,9 +566,12 @@ final class BotHandler
     /**
      * @return array<string, mixed>|null
      */
-    private function findMenuButton(string $buttonId): ?array
+    /**
+     * @param array<string, mixed> $cfg
+     */
+    private function findMenuButton(string $buttonId, array $cfg): ?array
     {
-        foreach (FunnelContent::resolveMenuButtons($this->config) as $btn) {
+        foreach (FunnelContent::resolveMenuButtons($cfg) as $btn) {
             if ((string) ($btn['id'] ?? '') === $buttonId) {
                 return $btn;
             }
@@ -453,7 +584,8 @@ final class BotHandler
      */
     private function sendMenuButtonReply(int $userId, array $button): void
     {
-        $format = (string) ($this->config['format'] ?? 'markdown');
+        $cfg = $this->configForUser($userId);
+        $format = (string) ($cfg['format'] ?? 'markdown');
         $mode = (string) ($button['reply_mode'] ?? 'text');
         if ($mode === 'file') {
             $fileToken = trim((string) ($button['reply_file_token'] ?? ''));
@@ -487,11 +619,13 @@ final class BotHandler
 
     private function createBitrixLeadIfConfigured(int $userId, string $name, string $phone, string $source): void
     {
-        $webhook = trim((string) ($this->config['bitrix24_webhook_url'] ?? ''));
+        $dealerId = $this->userStore->getDealerId($userId);
+        $bx = $this->dealerService->bitrixConfigForDealer($dealerId, $this->config);
+        $webhook = trim((string) ($bx['bitrix24_webhook_url'] ?? ''));
         if ($webhook === '') {
             return;
         }
-        $title = (string) ($this->config['bitrix_lead_title'] ?? 'Лид из MAX');
+        $title = (string) ($bx['bitrix_lead_title'] ?? 'Лид из MAX');
         $profile = 'max://user/' . $userId;
         $comments = "MAX user_id: {$userId}\nПрофиль: {$profile}";
         if ($source !== '') {
@@ -505,11 +639,11 @@ final class BotHandler
         if ($phone !== '') {
             $fields['PHONE'] = [['VALUE' => $phone, 'VALUE_TYPE' => 'WORK']];
         }
-        $sourceId = trim((string) ($this->config['bitrix_source_id'] ?? ''));
+        $sourceId = trim((string) ($bx['bitrix_source_id'] ?? ''));
         if ($sourceId !== '') {
             $fields['SOURCE_ID'] = $sourceId;
         }
-        $sourceDesc = trim((string) ($this->config['bitrix_source_description'] ?? ''));
+        $sourceDesc = trim((string) ($bx['bitrix_source_description'] ?? ''));
         if ($sourceDesc !== '') {
             $fields['SOURCE_DESCRIPTION'] = $source !== '' ? $sourceDesc . ': ' . $source : $sourceDesc;
         }
@@ -521,20 +655,23 @@ final class BotHandler
         }
     }
 
-    private function buildWelcomeBody(string $text): array
+    /**
+     * @param array<string, mixed> $cfg
+     */
+    private function buildWelcomeBody(string $text, array $cfg): array
     {
-        $format = (string) ($this->config['format'] ?? 'markdown');
+        $format = (string) ($cfg['format'] ?? 'markdown');
         $attachments = [
-            $this->inlineKeyboardAttachment(),
+            $this->inlineKeyboardAttachment($cfg),
         ];
-        $videoToken = trim((string) ($this->config['welcome_video_token'] ?? ''));
+        $videoToken = trim((string) ($cfg['welcome_video_token'] ?? ''));
         if ($videoToken !== '') {
             array_unshift($attachments, [
                 'type' => 'video',
                 'payload' => ['token' => $videoToken],
             ]);
         }
-        $imageToken = trim((string) ($this->config['welcome_image_token'] ?? ''));
+        $imageToken = trim((string) ($cfg['welcome_image_token'] ?? ''));
         if ($imageToken !== '') {
             $imageAtt = MessageBuilder::imageAttachmentFromCode($imageToken);
             if ($imageAtt !== null) {
@@ -548,9 +685,12 @@ final class BotHandler
         ];
     }
 
-    private function inlineKeyboardAttachment(): array
+    /**
+     * @param array<string, mixed> $cfg
+     */
+    private function inlineKeyboardAttachment(array $cfg): array
     {
-        $labels = $this->config['start_contact_buttons'] ?? null;
+        $labels = $cfg['start_contact_buttons'] ?? null;
         if (!is_array($labels) || $labels === []) {
             $labels = ['Узнать цены', 'Выслать примеры работ'];
         }
@@ -727,8 +867,17 @@ final class BotHandler
         return trim((string) @file_get_contents($path));
     }
 
-    private function resolveGroupChatId(): ?int
+    private function resolveGroupChatId(int $userId = 0): ?int
     {
+        if ($userId > 0 && $this->dealerService->isActive()) {
+            $dealerId = $this->userStore->getDealerId($userId);
+            if ($dealerId > 0) {
+                $dg = $this->dealerService->groupChatIdForDealer($dealerId);
+                if ($dg !== 0) {
+                    return $dg;
+                }
+            }
+        }
         $cfg = (int) ($this->config['group_chat_id'] ?? 0);
         if ($cfg !== 0) {
             return $cfg;

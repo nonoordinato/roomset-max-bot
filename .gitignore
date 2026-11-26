@@ -7,6 +7,7 @@
 /data/logs/*.log
 /data/group_chat_id
 /data/test_mode
+/data/bot_connection.json
 /data/user_start_source/
 /data/users/*.json
 /data/funnel.json

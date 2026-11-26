@@ -7,15 +7,16 @@ declare(strict_types=1);
  */
 header('Content-Type: application/json; charset=utf-8');
 
-$configPath = __DIR__ . '/config.php';
-if (!is_readable($configPath)) {
+$base = __DIR__;
+require_once $base . '/src/ProjectConfig.php';
+if (!is_readable(ProjectConfig::configPath($base))) {
     http_response_code(500);
     echo json_encode(['ok' => false, 'error' => 'config.php не найден'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
 /** @var array<string, mixed> $config */
-$config = require $configPath;
+$config = ProjectConfig::load($base);
 
 $key = (string) ($_GET['key'] ?? '');
 $adminSecret = (string) ($config['admin_secret'] ?? '');

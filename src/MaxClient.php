@@ -163,6 +163,11 @@ final class MaxClient
         ]);
     }
 
+    public function getSubscriptions(): array
+    {
+        return $this->get('/subscriptions');
+    }
+
     public function sendMessageToUser(int $userId, array $messageBody): array
     {
         return $this->sendMessageResilient('/messages', ['user_id' => $userId], $messageBody);
