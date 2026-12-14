@@ -3,8 +3,11 @@
 /** @var array{items: list<array<string, mixed>>, total: int, page: int, per_page: int, pages: int, from: int, to: int} $usersPage */
 /** @var string $clientScope */
 /** @var int $dealerFilter */
+/** @var string $sourceFilter */
+/** @var list<string> $userSourceOptions */
 /** @var list<array<string, mixed>> $allDealers */
 /** @var array<int, list<array<string, mixed>>> $dripStepsByDealer */
+$sourceFilter = (string) ($sourceFilter ?? '');
 ?>
 <div class="page-head">
     <div class="page-head__main">
@@ -55,5 +58,5 @@
             </tbody>
         </table>
     </div>
-    <?php adminRenderListPagination($usersPage, $dealerFilter, 'users', $clientScope); ?>
+    <?php adminRenderListPagination($usersPage, $dealerFilter, 'users', $clientScope, $sourceFilter); ?>
 <?php endif; ?>

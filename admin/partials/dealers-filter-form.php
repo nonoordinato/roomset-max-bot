@@ -21,9 +21,15 @@ $filterPerPage = isset($usersPerPage) ? (int) $usersPerPage : 0;
         <select name="dealer_id" id="<?= adminH($fieldId) ?>" class="ui-select--auto">
             <option value="0" <?= $dealerFilter === 0 ? 'selected' : '' ?>>Все</option>
             <?php foreach ($allDealers as $d): ?>
-                <?php $did = (int) ($d['id'] ?? 0); ?>
+                <?php
+                $did = (int) ($d['id'] ?? 0);
+                $optLabel = trim((string) ($d['city_name'] ?? $d['name'] ?? $d['slug']));
+                if (DealerService::isNetworkOwnerDealer($d)) {
+                    $optLabel = 'Владелец · ' . ($optLabel !== '' ? $optLabel : 'Room Set');
+                }
+                ?>
                 <option value="<?= $did ?>" <?= $dealerFilter === $did ? 'selected' : '' ?>>
-                    <?= adminH((string) ($d['city_name'] ?? $d['name'] ?? $d['slug'])) ?>
+                    <?= adminH($optLabel) ?>
                 </option>
             <?php endforeach; ?>
         </select>

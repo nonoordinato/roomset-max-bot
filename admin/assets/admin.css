@@ -450,7 +450,7 @@ table.data td {
     padding: 0.65rem 0.85rem;
     text-align: left;
     border-bottom: 1px solid var(--line);
-    vertical-align: top;
+    vertical-align: middle;
 }
 
 table.data th {

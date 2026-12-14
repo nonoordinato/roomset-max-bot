@@ -1,22 +1,28 @@
 <?php
 /** @var array<string, mixed> $editDealer */
 /** @var list<array<string, mixed>> $dealerDeeplinkCodes */
+/** @var array{header: array, diag: array}|null $botOperational */
 $deeplinkMin = DealerService::DEEPLINK_CODE_MIN_LEN;
 $deeplinkMax = DealerService::DEEPLINK_CODE_MAX_LEN;
 $did = (int) ($editDealer['id'] ?? 0);
 if ($did <= 0) {
     return;
 }
+$botUsername = adminBotUsernameFromOperational($botOperational ?? null);
 ?>
 <div class="dealer-deeplinks">
     <div class="section-label dealer-deeplinks__title">Метки в ссылках на бота</div>
     <p class="field-hint dealer-deeplinks__intro">
-        Одна метка — одна рекламная ссылка: в MAX это <code>?start=метка</code> или payload при старте.
+        Одна метка — одна рекламная ссылка: в MAX это
+        <code>https://max.ru/<?= $botUsername !== '' ? adminH($botUsername) : 'ник_бота' ?>?start=метка</code>.
         Клиент сразу привязывается к этому дилеру; в аналитике виден источник перехода.
-        Формат: латинские буквы <strong>a–z</strong> (хотя бы одна), цифры, точка, дефис или подчёркивание — <strong>без пробелов и кириллицы</strong>.
+        Формат метки: латинские буквы <strong>a–z</strong> (хотя бы одна), цифры, точка, дефис или подчёркивание — <strong>без пробелов и кириллицы</strong>.
         Длина: от <?= (int) $deeplinkMin ?> до <?= (int) $deeplinkMax ?> символов. Добавляйте <strong>по одной метке</strong>
         (например <code>cross</code> или <code>chelyabinsk</code>).
     </p>
+    <?php if ($botUsername === ''): ?>
+        <p class="field-hint dealer-deeplinks__warn">Не удалось получить ник бота из MAX — проверьте раздел «Подключение бота». Ссылки ниже появятся после успешной связи с API.</p>
+    <?php endif; ?>
 
     <form method="post" class="dealer-code-add-row card">
         <input type="hidden" name="tab" value="dealers">
@@ -40,14 +46,29 @@ if ($did <= 0) {
 
     <?php if ($dealerDeeplinkCodes !== []): ?>
         <div class="ui-list-panel">
-            <ul class="ui-list ui-list--2col" aria-label="Список меток">
+            <ul class="ui-list ui-list--deeplink" aria-label="Список меток">
                 <li class="ui-list__head" aria-hidden="true">
-                    <span>Метка</span><span>Действие</span>
+                    <span>Метка</span><span>Ссылка</span><span>Действие</span>
                 </li>
                 <?php foreach ($dealerDeeplinkCodes as $row): ?>
-                    <?php $code = (string) ($row['code'] ?? ''); ?>
+                    <?php
+                    $code = (string) ($row['code'] ?? '');
+                    $link = adminMaxBotDeeplinkUrl($botUsername, $code);
+                    ?>
                     <li class="ui-list__row">
                         <code class="ui-code"><?= adminH($code) ?></code>
+                        <div class="dealer-code-link">
+                            <?php if ($link !== ''): ?>
+                                <a class="dealer-code-link__url" href="<?= adminH($link) ?>" target="_blank" rel="noopener noreferrer"><?= adminH($link) ?></a>
+                                <button type="button"
+                                        class="btn btn--sm btn--table btn--icon-only btn--ghost js-copy-text"
+                                        data-copy="<?= adminH($link) ?>"
+                                        aria-label="Скопировать ссылку"
+                                        title="Скопировать ссылку"><?= adminIconSvg('copy') ?></button>
+                            <?php else: ?>
+                                <span class="table-muted">?start=<?= adminH($code) ?></span>
+                            <?php endif; ?>
+                        </div>
                         <div class="ui-list__action">
                             <form method="post" class="inline-form dealer-code-list__delete"
                                   onsubmit="return confirm('Удалить метку «<?= adminH($code) ?>»?');">

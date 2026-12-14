@@ -706,6 +706,7 @@ function adminBotWebhookDiagnostics(array $config, string $base): array
 
     $result = [
         'api_ok' => false,
+        'bot_username' => '',
         'subscriptions' => [],
         'matched_url' => null,
         'expected_url' => $expectedUrl,
@@ -717,8 +718,9 @@ function adminBotWebhookDiagnostics(array $config, string $base): array
     try {
         require_once $base . '/src/MaxClient.php';
         $client = MaxClient::fromConfig($config, $base);
-        $client->get('/me');
+        $me = $client->get('/me');
         $result['api_ok'] = true;
+        $result['bot_username'] = ltrim(trim((string) ($me['username'] ?? '')), '@');
 
         $subsPayload = $client->getSubscriptions();
         $raw = is_array($subsPayload['subscriptions'] ?? null) ? $subsPayload['subscriptions'] : [];
@@ -840,7 +842,7 @@ function adminBotHeaderFromDiagnostics(array $diag): array
  */
 function adminBotOperationalState(array $config, string $base, bool $forceRefresh = false): array
 {
-    $cacheKey = 'admin_bot_operational_v2';
+    $cacheKey = 'admin_bot_operational_v3';
     if (
         !$forceRefresh
         && isset($_SESSION[$cacheKey])
@@ -915,7 +917,11 @@ function adminBotHeaderStatus(array $config, string $base, bool $forceRefresh = 
 
 function adminBotHeaderStatusClearCache(): void
 {
-    unset($_SESSION['admin_bot_header_status_v1'], $_SESSION['admin_bot_operational_v2']);
+    unset(
+        $_SESSION['admin_bot_header_status_v1'],
+        $_SESSION['admin_bot_operational_v2'],
+        $_SESSION['admin_bot_operational_v3']
+    );
 }
 
 function adminConfigSecretLabel(string $value): string
@@ -1333,6 +1339,11 @@ function adminIconSvg(string $name): string
                 . '<path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>'
                 . '<path d="M12 17h.01"/>'
                 . '</svg>';
+        case 'copy':
+            return '<svg ' . $common . '>'
+                . '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>'
+                . '<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'
+                . '</svg>';
         default:
             return '';
     }
@@ -1424,6 +1435,7 @@ function adminLoadAllUsers(string $base, array $config, ?int $dealerFilter = nul
                 'name' => trim((string) ($d['name'] ?? $d['slug'] ?? '')),
                 'city_name' => trim((string) ($d['city_name'] ?? '')),
                 'phone' => trim((string) ($d['phone'] ?? '')),
+                'slug' => trim((string) ($d['slug'] ?? '')),
             ];
         }
     }
@@ -1451,6 +1463,8 @@ function adminLoadAllUsers(string $base, array $config, ?int $dealerFilter = nul
             $data['_dealer_name'] = $meta['name'];
             $data['_dealer_city'] = $meta['city_name'];
             $data['_dealer_phone'] = $meta['phone'];
+            $data['_dealer_slug'] = $meta['slug'];
+            $data['_dealer_is_network'] = $meta['slug'] === DealerService::SLUG_NETWORK_OWNER;
             $data['_dealer_label'] = $meta['city_name'] !== ''
                 ? $meta['city_name']
                 : ($meta['name'] !== '' ? $meta['name'] : 'дилер #' . $did);
@@ -1458,6 +1472,8 @@ function adminLoadAllUsers(string $base, array $config, ?int $dealerFilter = nul
             $data['_dealer_name'] = '';
             $data['_dealer_city'] = '';
             $data['_dealer_phone'] = '';
+            $data['_dealer_slug'] = '';
+            $data['_dealer_is_network'] = false;
             $data['_dealer_label'] = $did > 0 ? 'дилер #' . $did : '';
         }
         $out[] = $data;
@@ -1601,6 +1617,60 @@ function adminClientScopeFromRequest(array $query): string
 }
 
 /**
+ * Фильтр источника из query: '' = все, '__none__' = без метки, иначе точная метка.
+ */
+function adminSourceFilterFromRequest(array $query): string
+{
+    $src = trim((string) ($query['source'] ?? ''));
+    if ($src === '' || strlen($src) > 128) {
+        return '';
+    }
+
+    return $src;
+}
+
+/**
+ * @param list<array<string, mixed>> $users
+ * @return list<string> уникальные метки (без пустых), по алфавиту
+ */
+function adminCollectUserSources(array $users): array
+{
+    $set = [];
+    foreach ($users as $u) {
+        $src = trim((string) ($u['_source'] ?? ''));
+        if ($src !== '') {
+            $set[$src] = true;
+        }
+    }
+    $list = array_keys($set);
+    natcasesort($list);
+
+    return array_values($list);
+}
+
+/**
+ * @param list<array<string, mixed>> $users
+ * @return list<array<string, mixed>>
+ */
+function adminFilterUsersBySource(array $users, string $sourceFilter): array
+{
+    if ($sourceFilter === '') {
+        return $users;
+    }
+    if ($sourceFilter === '__none__') {
+        return array_values(array_filter(
+            $users,
+            static fn (array $u): bool => trim((string) ($u['_source'] ?? '')) === ''
+        ));
+    }
+
+    return array_values(array_filter(
+        $users,
+        static fn (array $u): bool => trim((string) ($u['_source'] ?? '')) === $sourceFilter
+    ));
+}
+
+/**
  * @param list<array<string, mixed>> $users
  * @return list<array<string, mixed>>
  */
@@ -1638,14 +1708,22 @@ function adminFilterUsersByClientScope(array $users, string $scope, int $dealerF
 /**
  * @return array<string, int|string|null>
  */
-function adminUsersTabUrlParams(string $clientScope, int $dealerFilter, int $perPage, ?int $page = null): array
-{
+function adminUsersTabUrlParams(
+    string $clientScope,
+    int $dealerFilter,
+    int $perPage,
+    ?int $page = null,
+    string $sourceFilter = ''
+): array {
     $params = ['tab' => 'users'];
     if ($clientScope !== '') {
         $params['client_scope'] = $clientScope;
     }
     if ($dealerFilter > 0 && ($clientScope === '' || $clientScope === 'dealer')) {
         $params['dealer_id'] = $dealerFilter;
+    }
+    if ($sourceFilter !== '') {
+        $params['source'] = $sourceFilter;
     }
     if ($perPage !== 25) {
         $params['per_page'] = $perPage;
@@ -1721,7 +1799,8 @@ function adminRenderListPagination(
     array $pg,
     int $dealerFilter,
     string $tab = 'users',
-    string $clientScope = ''
+    string $clientScope = '',
+    string $sourceFilter = ''
 ): void {
     if ($pg['total'] <= 0) {
         return;
@@ -1737,7 +1816,7 @@ function adminRenderListPagination(
     echo '</p>';
 
     echo '<form class="list-pagination__per-page" method="get">';
-    foreach (adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage) as $k => $v) {
+    foreach (adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, null, $sourceFilter) as $k => $v) {
         echo '<input type="hidden" name="' . adminH((string) $k) . '" value="' . adminH((string) $v) . '">';
     }
     echo '<label class="list-pagination__per-page-label" for="users_per_page">На странице</label>';
@@ -1753,7 +1832,7 @@ function adminRenderListPagination(
         $next = $page < $pages ? $page + 1 : null;
         if ($prev !== null) {
             echo '<a class="btn btn--ghost btn--sm" href="'
-                . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, $prev)))
+                . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, $prev, $sourceFilter)))
                 . '">Назад</a>';
         }
         $window = 2;
@@ -1761,7 +1840,7 @@ function adminRenderListPagination(
         $end = min($pages, $page + $window);
         if ($start > 1) {
             echo '<a class="btn btn--ghost btn--sm list-pagination__page" href="'
-                . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, 1)))
+                . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, 1, $sourceFilter)))
                 . '">1</a>';
             if ($start > 2) {
                 echo '<span class="list-pagination__gap" aria-hidden="true">…</span>';
@@ -1773,7 +1852,7 @@ function adminRenderListPagination(
                     . $i . '</span>';
             } else {
                 echo '<a class="btn btn--ghost btn--sm list-pagination__page" href="'
-                    . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, $i)))
+                    . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, $i, $sourceFilter)))
                     . '">' . $i . '</a>';
             }
         }
@@ -1782,12 +1861,12 @@ function adminRenderListPagination(
                 echo '<span class="list-pagination__gap" aria-hidden="true">…</span>';
             }
             echo '<a class="btn btn--ghost btn--sm list-pagination__page" href="'
-                . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, $pages)))
+                . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, $pages, $sourceFilter)))
                 . '">' . $pages . '</a>';
         }
         if ($next !== null) {
             echo '<a class="btn btn--ghost btn--sm" href="'
-                . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, $next)))
+                . adminH(adminBuildUsersTabUrl(adminUsersTabUrlParams($clientScope, $dealerFilter, $perPage, $next, $sourceFilter)))
                 . '">Вперёд</a>';
         }
         echo '</div>';
@@ -1968,12 +2047,19 @@ function adminFormatTableDatetime($ts): string
  */
 function adminBuildDripStepsByDealerMap(string $base, ?PDO $pdo, array $allDealers): array
 {
-    $map = [0 => adminLoadDripSteps($base, $pdo, 0)];
+    $global = adminLoadDripSteps($base, $pdo, 0);
+    $map = [0 => $global];
     foreach ($allDealers as $d) {
         $did = (int) ($d['id'] ?? 0);
-        if ($did > 0 && !isset($map[$did])) {
-            $map[$did] = adminLoadDripSteps($base, $pdo, $did);
+        if ($did <= 0 || isset($map[$did])) {
+            continue;
         }
+        // Сеть Room Set всегда на глобальной цепочке.
+        if (DealerService::isNetworkOwnerDealer($d)) {
+            $map[$did] = $global;
+            continue;
+        }
+        $map[$did] = adminLoadDripSteps($base, $pdo, $did);
     }
 
     return $map;
@@ -2059,6 +2145,37 @@ function adminFormatSourceCell(string $source): string
 }
 
 /**
+ * Публичная ссылка на бота MAX с payload метки.
+ * @see https://dev.max.ru/docs/chatbots/bots-coding/prepare/
+ */
+function adminMaxBotDeeplinkUrl(string $botUsername, string $code): string
+{
+    $botUsername = ltrim(trim($botUsername), '@');
+    $code = trim($code);
+    if ($botUsername === '' || $code === '') {
+        return '';
+    }
+
+    return 'https://max.ru/' . rawurlencode($botUsername) . '?start=' . rawurlencode($code);
+}
+
+/**
+ * Ник бота из кэша диагностики (без лишнего запроса к API).
+ */
+function adminBotUsernameFromOperational(?array $botOperational): string
+{
+    if ($botOperational === null) {
+        return '';
+    }
+    $diag = $botOperational['diag'] ?? null;
+    if (!is_array($diag)) {
+        return '';
+    }
+
+    return ltrim(trim((string) ($diag['bot_username'] ?? '')), '@');
+}
+
+/**
  * @param array<string, mixed> $user
  */
 function adminFormatDealerCell(array $user): string
@@ -2066,20 +2183,25 @@ function adminFormatDealerCell(array $user): string
     $did = (int) ($user['dealer_id'] ?? 0);
     if ($did <= 0) {
         return '<div class="dealer-cell dealer-cell--owner">'
-            . '<span class="dealer-cell__name">Владелец</span>'
+            . '<span class="dealer-badge dealer-badge--network">Владелец</span>'
             . '<span class="dealer-cell__city">глобальный бот, без дилера</span>'
             . '</div>';
     }
     $name = trim((string) ($user['_dealer_name'] ?? ''));
     $city = trim((string) ($user['_dealer_city'] ?? ''));
     $phone = trim((string) ($user['_dealer_phone'] ?? ''));
+    $isNetwork = !empty($user['_dealer_is_network'])
+        || trim((string) ($user['_dealer_slug'] ?? '')) === DealerService::SLUG_NETWORK_OWNER;
     if ($name === '' && $did > 0) {
         $name = 'дилер #' . $did;
     }
     if ($name === '' && $city === '' && $phone === '') {
         return '<span class="table-muted">—</span>';
     }
-    $html = '<div class="dealer-cell">';
+    $html = '<div class="dealer-cell' . ($isNetwork ? ' dealer-cell--network' : '') . '">';
+    if ($isNetwork) {
+        $html .= '<span class="dealer-badge dealer-badge--network">Владелец</span>';
+    }
     if ($name !== '') {
         $html .= '<span class="dealer-cell__name">' . adminH($name) . '</span>';
     }

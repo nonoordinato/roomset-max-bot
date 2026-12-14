@@ -22,12 +22,14 @@
         <div class="field">
             <label class="field-label" for="login">Логин</label>
             <input type="text" id="login" name="login" required autocomplete="username" autocapitalize="off" spellcheck="false"
+                   placeholder="Ваш логин"
                    data-msg-required="Укажите логин">
             <p class="field-error" id="login-error" hidden></p>
         </div>
         <div class="field">
             <label class="field-label" for="password">Пароль</label>
             <input type="password" id="password" name="password" required autocomplete="current-password"
+                   placeholder="Ваш пароль"
                    data-msg-required="Укажите пароль">
             <p class="field-error" id="password-error" hidden></p>
         </div>

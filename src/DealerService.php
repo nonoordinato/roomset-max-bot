@@ -12,6 +12,9 @@ final class DealerService
     public const DEEPLINK_CODE_MIN_LEN = 2;
     public const DEEPLINK_CODE_MAX_LEN = 10;
 
+    /** Служебный дилер сети Room Set (импорт / головной). Не удаляется. */
+    public const SLUG_NETWORK_OWNER = 'default';
+
     private ?PDO $pdo;
     /** @var array<string, mixed> */
     private array $config;
@@ -168,6 +171,10 @@ final class DealerService
         if ($dealer === null) {
             return $baseConfig;
         }
+        // Сеть Room Set: только глобальный контент («Контент ROOM SET»), без settings_json.
+        if (self::isNetworkOwnerDealer($dealer)) {
+            return $baseConfig;
+        }
         $raw = $dealer['settings_json'] ?? null;
         if ($raw === null || $raw === '') {
             return $baseConfig;
@@ -251,8 +258,45 @@ final class DealerService
             return [];
         }
         $stmt = $this->pdo->query('SELECT * FROM dealers ORDER BY sort_order ASC, city_name ASC');
-        /** @var list<array<string, mixed>> */
-        return $stmt->fetchAll();
+        /** @var list<array<string, mixed>> $rows */
+        $rows = $stmt->fetchAll() ?: [];
+        usort($rows, static function (array $a, array $b): int {
+            $aOwner = self::isNetworkOwnerDealer($a) ? 0 : 1;
+            $bOwner = self::isNetworkOwnerDealer($b) ? 0 : 1;
+            if ($aOwner !== $bOwner) {
+                return $aOwner <=> $bOwner;
+            }
+            $sa = (int) ($a['sort_order'] ?? 0);
+            $sb = (int) ($b['sort_order'] ?? 0);
+            if ($sa !== $sb) {
+                return $sa <=> $sb;
+            }
+
+            return strcmp((string) ($a['city_name'] ?? ''), (string) ($b['city_name'] ?? ''));
+        });
+
+        return $rows;
+    }
+
+    /**
+     * @param array<string, mixed>|null $dealer
+     */
+    public static function isNetworkOwnerDealer(?array $dealer): bool
+    {
+        if ($dealer === null) {
+            return false;
+        }
+
+        return trim((string) ($dealer['slug'] ?? '')) === self::SLUG_NETWORK_OWNER;
+    }
+
+    public function isNetworkOwnerDealerId(int $dealerId): bool
+    {
+        if ($dealerId <= 0) {
+            return false;
+        }
+
+        return self::isNetworkOwnerDealer($this->findById($dealerId));
     }
 
     /**
@@ -535,6 +579,11 @@ final class DealerService
         if ($this->pdo === null || $id <= 0) {
             return;
         }
+        if ($this->isNetworkOwnerDealerId($id)) {
+            throw new InvalidArgumentException(
+                'Дилера сети Room Set удалить нельзя — это головная запись для ваших клиентов и настроек.'
+            );
+        }
         require_once __DIR__ . '/DripCampaignRepository.php';
         if (DripCampaignRepository::tableReady($this->pdo)) {
             $stmt = $this->pdo->prepare('DELETE FROM drip_campaigns WHERE dealer_id = :id');
@@ -551,6 +600,11 @@ final class DealerService
     {
         if ($this->pdo === null || $dealerId <= 0) {
             throw new RuntimeException('База данных не подключена');
+        }
+        if ($this->isNetworkOwnerDealerId($dealerId)) {
+            throw new InvalidArgumentException(
+                'Воронка сети Room Set редактируется только в разделе «Контент ROOM SET» → «Воронка».'
+            );
         }
         $json = json_encode($settings, JSON_UNESCAPED_UNICODE);
         if ($json === false) {

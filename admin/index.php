@@ -28,6 +28,7 @@ $dbConfigured = Database::isConfigured($config);
 $dbSchemaReady = $dealerService->isActive();
 $dealerFilter = max(0, (int) ($_GET['dealer_id'] ?? 0));
 $clientScope = adminClientScopeFromRequest($_GET);
+$sourceFilter = adminSourceFilterFromRequest($_GET);
 
 if (adminIsAuthed() && !adminCanAccessTab($tab)) {
     $tab = 'funnel';
@@ -171,6 +172,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
             if ($did <= 0) {
                 throw new InvalidArgumentException('Не указан дилер');
             }
+            if ($dealerService->isNetworkOwnerDealerId($did)) {
+                throw new InvalidArgumentException(
+                    'Воронка сети — только в «Контент ROOM SET» → «Воронка».'
+                );
+            }
             $dealerService->updateSettingsJson($did, adminDealerFunnelFromPost($_POST));
             adminFlashSet('ok', 'Воронка дилера сохранена.');
             adminRedirect('index.php?tab=dealers&dealer_texts=' . $did . '&texts_panel=funnel');
@@ -178,6 +184,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && adminIsAuthed()) {
             $did = (int) ($_POST['dealer_texts_id'] ?? 0);
             if ($did <= 0) {
                 throw new InvalidArgumentException('Не указан дилер');
+            }
+            if ($dealerService->isNetworkOwnerDealerId($did)) {
+                throw new InvalidArgumentException(
+                    'Рассылки сети — только в «Контент ROOM SET» → «Рассылки».'
+                );
             }
             $steps = adminDripStepsFromPost($_POST);
             adminSaveDripSteps($base, $pdo, $did, $steps, $campaignPath);
@@ -238,6 +249,8 @@ $usersLoadDealer = ($dealerFilter > 0 && ($clientScope === '' || $clientScope ==
     : null;
 $users = adminLoadAllUsers($base, $config, $usersLoadDealer);
 $users = adminFilterUsersByClientScope($users, $clientScope, $dealerFilter);
+$userSourceOptions = adminCollectUserSources($users);
+$users = adminFilterUsersBySource($users, $sourceFilter);
 $userLogErrorCounts = adminUserErrorCountsFromLog(adminLogFilePath($config, $base));
 $users = adminMergeUserLogErrorCounts($users, $userLogErrorCounts);
 $userStats = adminUserStats($users);
@@ -267,6 +280,18 @@ $dealerDeeplinkCodes = ($editDealer !== null && $dealerService->isActive())
     : [];
 $dealerTextsId = max(0, (int) ($_GET['dealer_texts'] ?? $_GET['dealer_funnel'] ?? 0));
 $dealerTextsDealer = $dealerTextsId > 0 ? $dealerService->findById($dealerTextsId) : null;
+if (
+    adminIsAuthed()
+    && $dealerTextsDealer !== null
+    && DealerService::isNetworkOwnerDealer($dealerTextsDealer)
+) {
+    $panel = (string) ($_GET['texts_panel'] ?? 'funnel');
+    adminFlashSet(
+        'ok',
+        'Контент сети Room Set правится в «Контент ROOM SET», а не в карточке дилера.'
+    );
+    adminRedirect($panel === 'drip' ? 'index.php?tab=drip' : 'index.php?tab=funnel');
+}
 $dealerTextsPanel = (string) ($_GET['texts_panel'] ?? 'funnel');
 if (!in_array($dealerTextsPanel, ['funnel', 'drip'], true)) {
     $dealerTextsPanel = 'funnel';
@@ -321,6 +346,7 @@ header('Content-Type: text/html; charset=utf-8');
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
     <title>Панель управления ботом MAX</title>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/admin.css">

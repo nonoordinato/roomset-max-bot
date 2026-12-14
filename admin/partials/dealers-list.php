@@ -35,9 +35,17 @@ $dealerTagCounts = $dealerTagCounts ?? [];
                 <?php
                 $did = (int) ($d['id'] ?? 0);
                 $tagCount = (int) ($dealerTagCounts[$did] ?? 0);
+                $isNetwork = DealerService::isNetworkOwnerDealer($d);
                 ?>
-                <tr>
-                    <td><?= adminH((string) ($d['name'] ?? '')) ?: '—' ?></td>
+                <tr class="<?= $isNetwork ? 'dealers-row dealers-row--network' : 'dealers-row' ?>">
+                    <td>
+                        <div class="dealer-name-cell">
+                            <span class="dealer-name-cell__title"><?= adminH((string) ($d['name'] ?? '')) ?: '—' ?></span>
+                            <?php if ($isNetwork): ?>
+                                <span class="dealer-badge dealer-badge--network" title="Головная запись владельца Room Set">Владелец</span>
+                            <?php endif; ?>
+                        </div>
+                    </td>
                     <td><?= adminH((string) ($d['city_name'] ?? '')) ?></td>
                     <td><?= adminH((string) ($d['phone'] ?? '')) ?: '—' ?></td>
                     <td class="table-num-cell">
@@ -54,9 +62,19 @@ $dealerTagCounts = $dealerTagCounts ?? [];
                         <a class="btn btn--sm btn--table btn--icon-only btn--action-edit"
                            href="?tab=dealers&amp;edit_dealer=<?= (int) ($d['id'] ?? 0) ?>"
                            aria-label="Изменить" title="Изменить"><?= adminIconSvg('pencil') ?></a>
+                        <?php if ($isNetwork): ?>
+                            <a class="btn btn--sm btn--table btn--icon-only btn--action-texts"
+                               href="?tab=funnel"
+                               aria-label="Воронка сети в Контент ROOM SET" title="Воронка — в «Контент ROOM SET»"><?= adminIconSvg('document-text') ?></a>
+                        <?php else: ?>
                         <a class="btn btn--sm btn--table btn--icon-only btn--action-texts"
                            href="?tab=dealers&amp;dealer_texts=<?= (int) ($d['id'] ?? 0) ?>&amp;texts_panel=funnel"
                            aria-label="Воронки и рассылки дилера" title="Воронки"><?= adminIconSvg('document-text') ?></a>
+                        <?php endif; ?>
+                        <?php if ($isNetwork): ?>
+                            <span class="btn btn--sm btn--table btn--icon-only btn--action-delete is-disabled"
+                                  aria-disabled="true" title="Дилера сети удалить нельзя"><?= adminIconSvg('trash') ?></span>
+                        <?php else: ?>
                         <form method="post" class="inline-form table-actions__form" onsubmit="return confirm('Удалить дилера?');">
                             <input type="hidden" name="tab" value="dealers">
                             <input type="hidden" name="action" value="delete_dealer">
@@ -64,6 +82,7 @@ $dealerTagCounts = $dealerTagCounts ?? [];
                             <button type="submit" class="btn btn--sm btn--table btn--icon-only btn--action-delete"
                                     aria-label="Удалить" title="Удалить"><?= adminIconSvg('trash') ?></button>
                         </form>
+                        <?php endif; ?>
                         </div>
                     </td>
                 </tr>

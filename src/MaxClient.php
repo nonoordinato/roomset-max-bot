@@ -168,6 +168,16 @@ final class MaxClient
         return $this->get('/subscriptions');
     }
 
+    /**
+     * Отписка вебхука: DELETE /subscriptions?url=...
+     *
+     * @return array<string, mixed>
+     */
+    public function deleteSubscription(string $url): array
+    {
+        return $this->request('DELETE', '/subscriptions', ['url' => $url], null);
+    }
+
     public function sendMessageToUser(int $userId, array $messageBody): array
     {
         return $this->sendMessageResilient('/messages', ['user_id' => $userId], $messageBody);

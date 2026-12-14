@@ -47,9 +47,20 @@
     }
     adminBreadcrumbs($formCrumbs);
     ?>
+    <?php
+    $editIsNetwork = $editDealer !== null && DealerService::isNetworkOwnerDealer($editDealer);
+    ?>
     <p class="lead"><?= $editDealer !== null
-        ? 'Карточка партнёра, доступ в панель и метки в ссылках.'
+        ? ($editIsNetwork
+            ? 'Головная запись сети Room Set: воронка, группа MAX и Битрикс для ваших клиентов. Удалить нельзя.'
+            : 'Карточка партнёра, доступ в панель и метки в ссылках.')
         : 'Заполните основные данные — метки ссылок появятся после сохранения.' ?></p>
+    <?php if ($editIsNetwork): ?>
+        <div class="alert alert--ok">
+            <strong class="alert-title">Владелец · Room Set</strong>
+            <p class="alert-body">Воронку и рассылки правите только в <a href="?tab=funnel">Контент ROOM SET</a> — это единый источник правды. Здесь — группа MAX, Битрикс, контакты и метки. Удалить запись нельзя.</p>
+        </div>
+    <?php endif; ?>
 
     <?php if ($editDealer !== null): ?>
         <?php require __DIR__ . '/dealers-form-tabs.php'; ?>

@@ -1185,4 +1185,99 @@
             }, 3000);
         });
     });
+
+    function randomPassword(len) {
+        const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        const bytes = new Uint8Array(len);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (let i = 0; i < len; i++) {
+                bytes[i] = Math.floor(Math.random() * 256);
+            }
+        }
+        let out = '';
+        for (let i = 0; i < len; i++) {
+            out += chars[bytes[i] % chars.length];
+        }
+        return out;
+    }
+
+    function initSettingsAccountTools() {
+        const form = document.getElementById('settingsAccountForm');
+        if (!form) {
+            return;
+        }
+        const passEl = form.querySelector('.js-settings-new-password');
+        const confirmEl = form.querySelector('.js-settings-new-password-confirm');
+        const genBtn = form.querySelector('.js-settings-gen-password');
+        if (!genBtn || !passEl) {
+            return;
+        }
+        genBtn.addEventListener('click', function () {
+            const value = randomPassword(16);
+            passEl.value = value;
+            if (confirmEl) {
+                confirmEl.value = value;
+            }
+            passEl.focus();
+            passEl.select();
+        });
+    }
+
+    initSettingsAccountTools();
+
+    function copyTextToClipboard(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text);
+        }
+        return new Promise(function (resolve, reject) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                if (document.execCommand('copy')) {
+                    resolve();
+                } else {
+                    reject(new Error('copy failed'));
+                }
+            } catch (err) {
+                reject(err);
+            } finally {
+                document.body.removeChild(ta);
+            }
+        });
+    }
+
+    function initCopyTextButtons() {
+        document.querySelectorAll('.js-copy-text').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const text = btn.getAttribute('data-copy') || '';
+                if (text === '') {
+                    return;
+                }
+                const label = btn.getAttribute('aria-label') || '';
+                copyTextToClipboard(text)
+                    .then(function () {
+                        btn.setAttribute('aria-label', 'Скопировано');
+                        btn.title = 'Скопировано';
+                        btn.classList.add('is-copied');
+                        window.setTimeout(function () {
+                            btn.setAttribute('aria-label', label || 'Скопировать');
+                            btn.title = label || 'Скопировать';
+                            btn.classList.remove('is-copied');
+                        }, 1500);
+                    })
+                    .catch(function () {
+                        window.alert('Не удалось скопировать. Выделите ссылку вручную.');
+                    });
+            });
+        });
+    }
+
+    initCopyTextButtons();
 })();

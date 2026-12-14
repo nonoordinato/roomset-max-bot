@@ -2,6 +2,7 @@
 
 :root {
     --sidebar-width: 248px;
+    --app-header-height: 3.5rem;
 }
 
 body.admin {
@@ -55,6 +56,21 @@ body.admin ::-webkit-scrollbar-thumb:hover {
     margin-bottom: 1.25rem;
 }
 
+.login-box .form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.login-box .field .field-label {
+    margin-top: 0;
+    margin-bottom: 0.55rem;
+}
+
+.login-box .form-stack > .btn {
+    margin-top: 0.5rem;
+}
+
 /* ——— Dashboard layout ——— */
 body.admin.admin--dashboard .shell {
     max-width: none;
@@ -84,13 +100,27 @@ body.admin.admin--dashboard .shell {
 }
 
 .sidebar-brand {
-    padding: 1.35rem 1.15rem 1rem;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    height: var(--app-header-height);
+    min-height: var(--app-header-height);
+    padding: 0 1.15rem;
+    background: #ececec;
+    color: var(--ink);
     border-bottom: 1px solid var(--line);
 }
 
+.sidebar-brand .brand {
+    color: var(--ink);
+    line-height: 1.2;
+}
+
 .sidebar-brand .brand-sub {
-    font-size: 0.95rem;
-    margin-top: 0.25rem;
+    font-size: 0.78rem;
+    margin-top: 0.12rem;
+    line-height: 1.25;
     color: var(--muted);
 }
 
@@ -233,10 +263,13 @@ body.admin.admin--dashboard .shell {
 }
 
 .main-top {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 1rem;
-    padding: 0.85rem clamp(1rem, 2vw, 2rem);
+    height: var(--app-header-height);
+    min-height: var(--app-header-height);
+    padding: 0 clamp(1rem, 2vw, 2rem);
     background: var(--surface);
     border-bottom: 1px solid var(--line);
     position: sticky;
@@ -861,6 +894,73 @@ select.input--invalid {
     margin-bottom: 1.25rem;
 }
 
+.dealer-deeplinks__warn {
+    margin: -0.75rem 0 1.25rem;
+    color: #9a3412;
+}
+
+.ui-list--deeplink .ui-list__head,
+.ui-list--deeplink .ui-list__row {
+    grid-template-columns: minmax(5.5rem, 8rem) minmax(0, 1fr) auto;
+}
+
+.dealer-code-link {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.dealer-code-link__url {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: var(--ink);
+    text-decoration: none;
+    word-break: break-all;
+}
+
+.dealer-code-link__url:hover {
+    text-decoration: underline;
+}
+
+.dealer-code-link .js-copy-text.is-copied {
+    color: #15803d;
+}
+
+@media (max-width: 720px) {
+    .ui-list--deeplink .ui-list__head {
+        display: none;
+    }
+
+    .ui-list--deeplink .ui-list__row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+    }
+
+    .ui-list--deeplink .ui-list__row .ui-code {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .ui-list--deeplink .ui-list__row .ui-list__action {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: start;
+    }
+
+    .ui-list--deeplink .ui-list__row .dealer-code-link {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+}
+
+#settingsAccountForm .field-with-action {
+    margin: 0 0 1rem;
+}
+
 /* ——— Вкладки карточки дилера ——— */
 .dealer-panel-tabs {
     display: flex;
@@ -1184,6 +1284,57 @@ table.data.data--clients .col-client {
 .dealer-cell--owner .dealer-cell__city {
     font-size: 0.78rem;
     color: var(--muted);
+}
+
+.dealer-cell--network {
+    padding: 0.35rem 0.5rem;
+    border-left: 3px solid #0a0a0a;
+    background: #f4f4f5;
+}
+
+.dealer-name-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.dealer-name-cell__title {
+    font-weight: 600;
+}
+
+.dealer-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.4rem;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    line-height: 1.2;
+}
+
+.dealer-badge--network {
+    color: #fff;
+    background: #0a0a0a;
+}
+
+table.data tbody tr.dealers-row > td {
+    vertical-align: middle;
+}
+
+.dealers-row--network td {
+    background: #fafafa;
+}
+
+.dealers-row--network td:first-child {
+    box-shadow: inset 3px 0 0 #0a0a0a;
+}
+
+.btn--action-delete.is-disabled {
+    opacity: 0.35;
+    pointer-events: none;
+    cursor: not-allowed;
 }
 
 .source-chip {

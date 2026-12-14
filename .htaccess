@@ -3,7 +3,8 @@ DirectoryIndex index.php
 # Корень сайта → панель администратора
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^$ admin/ [R=302,L]
+  RewriteBase /
+  RewriteRule ^$ /admin/ [R=302,L]
 </IfModule>
 
 # Ограничение прямого доступа по URL (Apache на Beget и аналогах)

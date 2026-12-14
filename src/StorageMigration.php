@@ -76,8 +76,8 @@ final class StorageMigration
         );
         $ins->execute([
             'slug' => 'default',
-            'name' => 'Основной (импорт)',
-            'city' => 'По умолчанию',
+            'name' => 'Room Set',
+            'city' => 'Сеть',
             'gid' => $groupId,
             'bw' => trim((string) ($config['bitrix24_webhook_url'] ?? '')) ?: null,
             'bt' => trim((string) ($config['bitrix_lead_title'] ?? '')) ?: null,

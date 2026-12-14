@@ -119,6 +119,13 @@ final class DripCampaign
     public function loadStepsForDealer(int $dealerId): array
     {
         $dealerId = max(0, $dealerId);
+        if ($dealerId > 0) {
+            require_once __DIR__ . '/DealerService.php';
+            $dealers = DealerService::fromConfig($this->config);
+            if ($dealers->isNetworkOwnerDealerId($dealerId)) {
+                $dealerId = 0;
+            }
+        }
         if ($this->pdo !== null && DripCampaignRepository::tableReady($this->pdo)) {
             if ($dealerId > 0) {
                 $own = DripCampaignRepository::loadSteps($this->pdo, $dealerId);

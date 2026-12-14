@@ -1,7 +1,6 @@
 <?php
 /** @var array{total: int, with_contact: int, started_only: int, drip_steps_sent: int} $userStats */
 /** @var array{rows: list<array{label: string, total: int, with_contact: int}>, tagged: int, unique_sources: int} $attributionStats */
-/** @var list<array<string, mixed>> $users */
 /** @var list<array<string, mixed>> $allDealers */
 /** @var int $dealerFilter */
 ?>
@@ -31,7 +30,7 @@ require __DIR__ . '/dealers-filter-form.php';
                     <th>Метка</th>
                     <th>Клиентов</th>
                     <th>Контактов</th>
-                    <th>Доля контакта</th>
+                    <th title="Доля клиентов с этой меткой, которые оставили контакт">Оставили контакт</th>
                 </tr>
             </thead>
             <tbody>
@@ -45,31 +44,6 @@ require __DIR__ . '/dealers-filter-form.php';
                     <td><?= $total ?></td>
                     <td><?= $contacts ?></td>
                     <td><?= $pct ?>%</td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-<?php endif; ?>
-
-<?php
-$taggedUsers = array_values(array_filter(
-    $users,
-    static fn (array $u): bool => trim((string) ($u['_source'] ?? '')) !== ''
-));
-?>
-<div class="section-label">Детально по клиентам</div>
-<?php if ($taggedUsers === []): ?>
-    <p class="empty-state">Пока нет данных о рекламных метках.</p>
-<?php else: ?>
-    <div class="table-wrap">
-        <table class="data">
-            <thead><tr><th>Клиент</th><th>Метка</th></tr></thead>
-            <tbody>
-            <?php foreach ($taggedUsers as $u): ?>
-                <tr>
-                    <td><?= adminFormatClientCell($u) ?></td>
-                    <td><?= adminH((string) ($u['_source'] ?? '')) ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
