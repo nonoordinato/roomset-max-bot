@@ -1088,7 +1088,15 @@
                 setCount(0);
                 listEl.innerHTML = '';
                 try {
-                    const res = await fetch('max-chats.php', {
+                    let fetchUrl = 'max-chats.php';
+                    if (targetInput) {
+                        const probeRaw = String(targetInput.value || '').trim();
+                        const probeNum = parseInt(probeRaw, 10);
+                        if (probeRaw !== '' && !Number.isNaN(probeNum) && probeNum !== 0) {
+                            fetchUrl += '?probe=' + encodeURIComponent(probeRaw);
+                        }
+                    }
+                    const res = await fetch(fetchUrl, {
                         credentials: 'same-origin',
                         headers: { Accept: 'application/json' },
                     });
@@ -1098,7 +1106,9 @@
                         return;
                     }
                     if (data.warning) {
-                        setStatus('Список частичный: ' + data.warning, 'err');
+                        setStatus(data.warning, 'err');
+                    } else if (data.hint) {
+                        setStatus(data.hint, 'ok');
                     } else {
                         setStatus('');
                     }

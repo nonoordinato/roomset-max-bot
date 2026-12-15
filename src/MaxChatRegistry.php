@@ -87,4 +87,28 @@ final class MaxChatRegistry
             @file_put_contents($path, $payload . "\n", LOCK_EX);
         }
     }
+
+    public static function forget(string $projectRoot, int $chatId): void
+    {
+        if ($chatId === 0) {
+            return;
+        }
+        $chats = self::load($projectRoot);
+        $before = count($chats);
+        $chats = array_values(array_filter(
+            $chats,
+            static fn (array $row): bool => (int) ($row['chat_id'] ?? 0) !== $chatId
+        ));
+        if (count($chats) === $before) {
+            return;
+        }
+        $now = time();
+        $payload = json_encode(
+            ['chats' => $chats, 'updated_at' => $now],
+            JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
+        );
+        if ($payload !== false) {
+            @file_put_contents(self::filePath($projectRoot), $payload . "\n", LOCK_EX);
+        }
+    }
 }

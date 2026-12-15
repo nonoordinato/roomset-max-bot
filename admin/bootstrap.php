@@ -1070,13 +1070,48 @@ function adminCheckApi(array $config, string $base): array
 }
 
 /**
- * @param array<string, mixed> $config
- * @return array{ok: bool, chats: list<array{chat_id: int, title: string, type: string, source: string}>, error?: string, warning?: string}
+ * @return list<int>
  */
-function adminMaxChatsForAdmin(array $config, string $base): array
+function adminCollectKnownMaxGroupChatIds(array $config, string $base, int $probeChatId = 0): array
+{
+    require_once $base . '/src/MaxChatRegistry.php';
+    require_once $base . '/src/DealerService.php';
+    $ids = [];
+    foreach (MaxChatRegistry::load($base) as $row) {
+        $id = (int) ($row['chat_id'] ?? 0);
+        if ($id !== 0) {
+            $ids[$id] = true;
+        }
+    }
+    $cfgId = (int) ($config['group_chat_id'] ?? 0);
+    if ($cfgId !== 0) {
+        $ids[$cfgId] = true;
+    }
+    $dealerService = DealerService::fromConfig($config);
+    if ($dealerService->isActive()) {
+        foreach ($dealerService->listAllDealers() as $dealer) {
+            $gid = (int) ($dealer['max_group_chat_id'] ?? 0);
+            if ($gid !== 0) {
+                $ids[$gid] = true;
+            }
+        }
+    }
+    if ($probeChatId !== 0) {
+        $ids[$probeChatId] = true;
+    }
+
+    return array_keys($ids);
+}
+
+/**
+ * @param array<string, mixed> $config
+ * @return array{ok: bool, chats: list<array{chat_id: int, title: string, type: string, source: string}>, error?: string, warning?: string, hint?: string}
+ */
+function adminMaxChatsForAdmin(array $config, string $base, int $probeChatId = 0): array
 {
     require_once $base . '/src/MaxClient.php';
     require_once $base . '/src/MaxChatRegistry.php';
+    $probeChatId = $probeChatId !== 0 ? $probeChatId : 0;
     /** @var array<int, array{chat_id: int, title: string, type: string, source: string}> $merged */
     $merged = [];
     foreach (MaxChatRegistry::load($base) as $row) {
@@ -1091,45 +1126,51 @@ function adminMaxChatsForAdmin(array $config, string $base): array
             'source' => 'seen',
         ];
     }
-    $apiError = null;
+    foreach (adminCollectKnownMaxGroupChatIds($config, $base, $probeChatId) as $id) {
+        if (!isset($merged[$id])) {
+            $merged[$id] = [
+                'chat_id' => $id,
+                'title' => '',
+                'type' => 'group',
+                'source' => 'configured',
+            ];
+        }
+    }
+
+    $apiErrors = [];
+    $enriched = 0;
     try {
         $client = MaxClient::fromConfig($config, $base);
-        $marker = null;
-        for ($page = 0; $page < 5; $page++) {
-            $r = $client->listChats(100, $marker);
-            $items = $r['chats'] ?? null;
-            if (!is_array($items)) {
-                break;
-            }
-            foreach ($items as $chat) {
-                if (!is_array($chat)) {
-                    continue;
-                }
-                $id = (int) ($chat['chat_id'] ?? 0);
-                if ($id === 0) {
-                    continue;
-                }
-                $type = strtolower(trim((string) ($chat['type'] ?? 'group')));
+        foreach (array_keys($merged) as $chatId) {
+            try {
+                $chat = $client->getChat($chatId);
+                $type = strtolower(trim((string) ($chat['type'] ?? 'chat')));
                 if ($type === 'channel') {
+                    unset($merged[$chatId]);
                     continue;
                 }
-                $title = trim((string) ($chat['title'] ?? $chat['name'] ?? ''));
-                $merged[$id] = [
-                    'chat_id' => $id,
-                    'title' => $title !== '' ? $title : ($merged[$id]['title'] ?? ''),
-                    'type' => $type !== '' ? $type : 'group',
-                    'source' => 'api',
-                ];
+                $title = trim((string) ($chat['title'] ?? ''));
+                if ($title !== '') {
+                    $merged[$chatId]['title'] = $title;
+                    MaxChatRegistry::remember($base, $chatId, $title);
+                }
+                $status = strtolower(trim((string) ($chat['status'] ?? 'active')));
+                if ($status === 'removed' || $status === 'left') {
+                    MaxChatRegistry::forget($base, $chatId);
+                    unset($merged[$chatId]);
+                    continue;
+                }
+                $merged[$chatId]['type'] = $type !== '' ? $type : 'chat';
+                $merged[$chatId]['source'] = 'api';
+                $enriched++;
+            } catch (Throwable $e) {
+                $apiErrors[$chatId] = $e->getMessage();
             }
-            $next = $r['marker'] ?? null;
-            if ($next === null || $next === '' || $next === $marker) {
-                break;
-            }
-            $marker = is_int($next) ? $next : (int) $next;
         }
     } catch (Throwable $e) {
-        $apiError = $e->getMessage();
+        return ['ok' => false, 'chats' => [], 'error' => $e->getMessage()];
     }
+
     $list = array_values($merged);
     usort($list, static function (array $a, array $b): int {
         $ta = $a['title'] !== '' ? $a['title'] : (string) $a['chat_id'];
@@ -1137,13 +1178,23 @@ function adminMaxChatsForAdmin(array $config, string $base): array
 
         return strcasecmp($ta, $tb);
     });
-    if ($apiError !== null && $list === []) {
-        return ['ok' => false, 'chats' => [], 'error' => $apiError];
+    if ($list === [] && $apiErrors !== []) {
+        return [
+            'ok' => false,
+            'chats' => [],
+            'error' => 'Не удалось получить данные ни по одной группе. ' . reset($apiErrors),
+        ];
     }
+
     $out = ['ok' => true, 'chats' => $list];
-    if ($apiError !== null) {
-        $out['warning'] = $apiError;
+    if ($probeChatId !== 0 && isset($apiErrors[$probeChatId])) {
+        $out['warning'] = 'Проверка ID ' . $probeChatId . ': ' . $apiErrors[$probeChatId];
+    } elseif ($apiErrors !== [] && $enriched === 0) {
+        $out['warning'] = reset($apiErrors);
     }
+    $out['hint'] = 'Новая группа появится после события MAX «бот добавлен в чат». '
+        . 'Если не появилась — удалите бота из группы и добавьте снова, затем обновите список. '
+        . 'Можно ввести chat_id в поле выше и нажать «Обновить» для проверки.';
 
     return $out;
 }

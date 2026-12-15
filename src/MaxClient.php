@@ -368,6 +368,9 @@ final class MaxClient
         return $this->postJson('/answers', $q, $body);
     }
 
+  /**
+   * @deprecated с июня 2026 MAX не поддерживает GET /chats; оставлено для совместимости.
+   */
     public function listChats(int $count = 100, ?int $marker = null): array
     {
         $q = ['count' => $count];
@@ -375,6 +378,20 @@ final class MaxClient
             $q['marker'] = $marker;
         }
         return $this->get('/chats', $q);
+    }
+
+    /**
+     * Информация о группе или канале (GET /chats/{chatId}).
+     *
+     * @return array<string, mixed>
+     */
+    public function getChat(int $chatId): array
+    {
+        if ($chatId === 0) {
+            throw new InvalidArgumentException('chatId must not be 0');
+        }
+
+        return $this->get('/chats/' . rawurlencode((string) $chatId));
     }
 
     /**

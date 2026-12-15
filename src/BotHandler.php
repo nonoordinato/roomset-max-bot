@@ -57,6 +57,10 @@ final class BotHandler
             $this->onBotAdded($update);
             return;
         }
+        if ($type === 'bot_removed') {
+            $this->onBotRemoved($update);
+            return;
+        }
         if ($type === 'message_created') {
             $this->onMessageCreated($update);
         }
@@ -200,7 +204,11 @@ final class BotHandler
         if (is_array($chatNode)) {
             $chatTitle = trim((string) ($chatNode['title'] ?? $chatNode['name'] ?? ''));
         }
+        if ($chatTitle === '') {
+            $chatTitle = $this->fetchGroupTitleFromApi($chatId);
+        }
         MaxChatRegistry::remember($this->projectRoot, $chatId, $chatTitle);
+        $this->logLine('bot_added: группа chat_id=' . $chatId . ($chatTitle !== '' ? ', «' . $chatTitle . '»' : ', без названия'));
         $cfgId = (int) ($this->config['group_chat_id'] ?? 0);
         if ($cfgId !== 0) {
             $this->logLine("bot_added: в config задан group_chat_id={$cfgId}, auto-save в файл отключён");
@@ -217,6 +225,34 @@ final class BotHandler
         }
         $this->logLine("bot_added: сохранён group chat_id={$chatId} в data/group_chat_id");
         $this->safeSendToGroup($chatId, 'Бот подключён к этой группе. `chat_id` сохранён для уведомлений о клиентах.');
+    }
+
+    /**
+     * @param array<string, mixed> $u
+     */
+    private function onBotRemoved(array $u): void
+    {
+        if ($this->isChannel($u)) {
+            return;
+        }
+        $chatId = $this->extractChatIdFromUpdate($u);
+        if ($chatId === 0) {
+            return;
+        }
+        MaxChatRegistry::forget($this->projectRoot, $chatId);
+        $this->logLine('bot_removed: chat_id=' . $chatId);
+    }
+
+    private function fetchGroupTitleFromApi(int $chatId): string
+    {
+        try {
+            $chat = $this->api->getChat($chatId);
+            return trim((string) ($chat['title'] ?? ''));
+        } catch (Throwable $e) {
+            $this->logLine('getChat(' . $chatId . '): ' . $e->getMessage());
+
+            return '';
+        }
     }
 
     /**

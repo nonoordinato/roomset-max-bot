@@ -14,7 +14,8 @@ if (!AdminAuth::isOwner()) {
     exit;
 }
 
-$result = adminMaxChatsForAdmin($ctx['config'], $ctx['base']);
+$probe = (int) ($_GET['probe'] ?? 0);
+$result = adminMaxChatsForAdmin($ctx['config'], $ctx['base'], $probe);
 if (empty($result['ok'])) {
     http_response_code(200);
 }

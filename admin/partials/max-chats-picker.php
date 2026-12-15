@@ -10,7 +10,8 @@ $pickerId = 'maxChatsPicker_' . substr(md5((string) ($maxChatsTargetInputId ?? '
         <span class="max-chats-picker__count js-max-chats-count" hidden></span>
     </div>
     <p class="field-hint max-chats-picker__hint">
-        Группы, где бот уже добавлен. Новая группа появится после добавления бота в MAX и нажатия «Обновить».
+        Список из групп, куда бота добавляли, и ID из карточек дилеров. MAX не отдаёт полный список чатов через API —
+        новая группа попадёт сюда после события «бот добавлен» (иногда нужно удалить бота из группы и добавить снова).
         <?php if ($maxChatsTargetInputId !== null && $maxChatsTargetInputId !== ''): ?>
             Кнопка «Вставить» — подставить <code>chat_id</code> в поле выше.
         <?php else: ?>

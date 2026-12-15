@@ -16,6 +16,7 @@ final class WebhookSetup
             'message_created',
             'message_callback',
             'bot_added',
+            'bot_removed',
         ];
     }
 
